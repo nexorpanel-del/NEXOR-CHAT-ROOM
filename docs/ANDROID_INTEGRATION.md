@@ -20,9 +20,11 @@ Add this inside the manifest's `<manifest>` element:
 
 This approach uses Android's built-in `HttpURLConnection` and `org.json`; it does not require Kotlin or Java 8 lambdas. Put network calls on a background thread / AsyncTask, never directly on the UI thread.
 
-Copy [`android/NexorApi.java`](../android/NexorApi.java) into your app's Java source package (add your package declaration if required). It contains the helper class below and the same methods.
+Copy [`android/NexorApi.java`](../android/NexorApi.java) and [`android/NexorRealtime.java`](../android/NexorRealtime.java) into your app's Java source package (add your package declaration if required).
 
-The Java helper source is also available directly here: [NexorApi.java](../android/NexorApi.java).
+Java helper files: [NexorApi.java](../android/NexorApi.java) · [NexorRealtime.java](../android/NexorRealtime.java).
+
+For Realtime, add the OkHttp 3.14.9 library to the Android project (`com.squareup.okhttp3:okhttp:3.14.9`). The Realtime class uses the Phoenix heartbeat protocol and listens to Postgres changes.
 
 
 
@@ -178,4 +180,4 @@ The same account and database are used by the site and app. Do not create a seco
 
 ## Important limits
 
-This starter bridge covers login, profile, room list, message history and sending text messages. For the Android app to receive messages instantly, implement Supabase Realtime WebSocket subscriptions; polling is only a temporary fallback. Image/file upload, stickers, push notifications and in-app VIP purchase are separate features and are not included in this bridge.
+The Android source now includes a Supabase Realtime WebSocket client for live Postgres change events, plus profile helpers for the verified badge and VIP membership card. You still need to add the OkHttp dependency in Sketchware Pro and wire the listener callbacks to your app's message adapter/UI. Image/file upload, stickers, push notifications and in-app VIP purchase are separate features and are not included.
