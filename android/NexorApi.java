@@ -27,8 +27,9 @@ public class NexorApi {
         c.setRequestProperty("apikey", PUBLISHABLE_KEY);
         c.setRequestProperty("Accept", "application/json");
         c.setRequestProperty("Content-Type", "application/json");
-        c.setRequestProperty("Authorization", "Bearer " +
-            (accessToken != null && accessToken.length() > 0 ? accessToken : PUBLISHABLE_KEY));
+        String bearer = (path.startsWith("/auth/v1/") || accessToken == null || accessToken.length() == 0)
+            ? PUBLISHABLE_KEY : accessToken;
+        c.setRequestProperty("Authorization", "Bearer " + bearer);
         if (body != null) {
             c.setDoOutput(true);
             OutputStream os = c.getOutputStream();
