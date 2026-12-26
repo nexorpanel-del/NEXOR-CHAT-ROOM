@@ -1,1 +1,112 @@
-import React,{useEffect,useState,useRef}from'react';import{createRoot}from'react-dom/client';import{Send,Hash,LogOut,ShieldCheck,Crown}from'lucide-react';import{supabase}from'./supabase';import'./style.css';function App(){const[s,setS]=useState(null),[email,E]=useState(''),[pass,P]=useState(''),[name,N]=useState('NEXOR user'),[msgs,M]=useState([]),[txt,T]=useState(''),[profile,F]=useState(null),[note,Q]=useState(''),end=useRef(null);useEffect(()=>{if(!supabase){Q('فایل .env را با آدرس و کلید پابلیک Supabase تنظیم کن.');return}supabase.auth.getSession().then(({data})=>setS(data.session));let{data:{subscription}}=supabase.auth.onAuthStateChange((_,x)=>setS(x));return()=>subscription.unsubscribe()},[]);useEffect(()=>{if(!s)return;supabase.from('profiles').select('*').eq('id',s.user.id).maybeSingle().then(({data})=>F(data));load()},[s]);async function load(){let{data}=await supabase.from('messages').select('*,profiles(username,is_admin,is_verified,is_vip)').order('created_at').limit(100);M(data||[]);supabase.channel('nexor-chat').on('postgres_changes',{event:'INSERT',schema:'public',table:'messages'},p=>M(x=>[...x,p.new])).subscribe()}useEffect(()=>end.current?.scrollIntoView({behavior:'smooth'}),[msgs]);async function auth(sign){let r=sign?await supabase.auth.signUp({email,password:pass,options:{data:{username:name}}}):await supabase.auth.signInWithPassword({email,password:pass});Q(r.error?.message||'')};async function send(){if(!txt.trim())return;let v=txt.trim();T('');let r=await supabase.from('messages').insert({user_id:s.user.id,content:v});if(r.error){Q(r.error.message);T(v)}}if(!supabase)return <div className="auth"><h1>NEXOR CHAT ROOM</h1><p>برای اتصال، متغیرهای .env را وارد کن.</p>{note}</div>;if(!s)return <div className="auth"><div className="panel"><h1>NEXOR <span>CHAT ROOM</span></h1><p>ورود به اجتماع زنده</p><input placeholder="نام کاربری" value={name} onChange={e=>N(e.target.value)}/><input placeholder="ایمیل" value={email} onChange={e=>E(e.target.value)}/><input type="password" placeholder="رمز عبور" value={pass} onChange={e=>P(e.target.value)}/><button onClick={()=>auth(false)}>ورود</button><button className="alt" onClick={()=>auth(true)}>ثبت نام</button>{note}</div></div>;return <div className="app"><aside><h2>NEXOR<span>CHAT ROOM</span></h2><p>◈ اتاق عمومی</p><div className="user">{profile?.username||s.user.email}<button onClick={()=>supabase.auth.signOut()}><LogOut/></button></div></aside><main><header><Hash/><div><b>چت عمومی</b><small>گفتگوی زنده NEXOR</small></div><i>● LIVE</i></header><div className="welcome">به چت‌روم NEXOR خوش آمدی ✦</div><section className="feed">{msgs.map((m,i)=><article key={m.id||i}><b>{m.profiles?.username||'کاربر'} {m.profiles?.is_admin&&<label>مدیر <ShieldCheck size={12}/></label>} {m.profiles?.is_verified&&<label className="blue">✓ تیک آبی</label>}{m.profiles?.is_vip&&<label className="gold"><Crown size={12}/> VIP</label>}</b><p>{m.content}</p><small>{m.created_at?new Date(m.created_at).toLocaleTimeString('fa-IR'):''}</small></article>)}<div ref={end}/></section><footer><input value={txt} onChange={e=>T(e.target.value)} onKeyDown={e=>e.key==='Enter'&&send()} placeholder="پیامت رو بنویس…"/><button onClick={send}><Send/></button></footer>{note}</main></div>}createRoot(document.getElementById('root')).render(<App/>);
+import React, { useEffect, useState, useRef } from 'react';
+import { createRoot } from 'react-dom/client';
+import { Send, Hash, LogOut, ShieldCheck, Crown } from 'lucide-react';
+import { supabase } from './supabase';
+import './style.css';
+
+function App() {
+  const [session, setSession] = useState(null);
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [username, setUsername] = useState('NEXOR user');
+  const [messages, setMessages] = useState([]);
+  const [text, setText] = useState('');
+  const [profile, setProfile] = useState(null);
+  const [room, setRoom] = useState(null);
+  const [notice, setNotice] = useState('');
+  const endRef = useRef(null);
+
+  useEffect(() => {
+    if (!supabase) {
+      setNotice('اتصال Supabase تنظیم نشده است.');
+      return;
+    }
+    supabase.auth.getSession().then(({ data, error }) => {
+      if (error) setNotice(error.message);
+      setSession(data ? data.session : null);
+    });
+    const authListener = supabase.auth.onAuthStateChange((event, currentSession) => {
+      setSession(currentSession);
+    });
+    return () => authListener.data.subscription.unsubscribe();
+  }, []);
+
+  useEffect(() => {
+    if (!session || !supabase) return;
+    let active = true;
+    async function init() {
+      const p = await supabase.from('profiles').select('*').eq('id', session.user.id).maybeSingle();
+      if (p.error) setNotice(p.error.message);
+      if (active) setProfile(p.data || null);
+
+      const r = await supabase.from('chat_rooms').select('id,slug,title').eq('is_public', true).limit(1).maybeSingle();
+      if (r.error) {
+        setNotice(r.error.message);
+        return;
+      }
+      if (!r.data) {
+        setNotice('اتاق عمومی در دیتابیس پیدا نشد.');
+        return;
+      }
+      if (active) setRoom(r.data);
+      await loadMessages(r.data.id);
+    }
+    init();
+    return () => { active = false; };
+  }, [session]);
+
+  async function loadMessages(roomId) {
+    const result = await supabase.from('messages').select('*').eq('room_id', roomId).is('deleted_at', null).order('created_at', { ascending: true }).limit(100);
+    if (result.error) {
+      setNotice(result.error.message);
+      return;
+    }
+    const rows = result.data || [];
+    const ids = Array.from(new Set(rows.map(m => m.user_id).filter(Boolean)));
+    let profiles = {};
+    if (ids.length) {
+      const p = await supabase.from('profiles').select('id,username,role,is_verified,vip_until').in('id', ids);
+      if (!p.error) (p.data || []).forEach(x => profiles[x.id] = x);
+    }
+    setMessages(rows.map(m => Object.assign({}, m, { profile: profiles[m.user_id] || null })));
+    supabase.channel('nexor-room-' + roomId)
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages', filter: 'room_id=eq.' + roomId }, async payload => {
+        const newMessage = payload.new;
+        let userProfile = null;
+        const pr = await supabase.from('profiles').select('id,username,role,is_verified,vip_until').eq('id', newMessage.user_id).maybeSingle();
+        if (!pr.error) userProfile = pr.data;
+        setMessages(current => current.some(m => m.id === newMessage.id) ? current : current.concat([Object.assign({}, newMessage, { profile: userProfile })]));
+      }).subscribe();
+  }
+
+  useEffect(() => {
+    if (endRef.current) endRef.current.scrollIntoView({ behavior: 'smooth' });
+  }, [messages]);
+
+  async function authenticate(signUp) {
+    setNotice('');
+    const result = signUp
+      ? await supabase.auth.signUp({ email, password, options: { data: { username } } })
+      : await supabase.auth.signInWithPassword({ email, password });
+    setNotice(result.error ? result.error.message : (signUp ? 'ثبت‌نام انجام شد؛ اگر تأیید ایمیل فعال است ایمیلت را بررسی کن.' : 'ورود موفق بود.'));
+  }
+
+  async function sendMessage() {
+    if (!text.trim() || !session || !room) return;
+    const body = text.trim();
+    setText('');
+    const result = await supabase.from('messages').insert({ room_id: room.id, user_id: session.user.id, body: body });
+    if (result.error) {
+      setNotice(result.error.message);
+      setText(body);
+    } else {
+      setNotice('');
+    }
+  }
+
+  if (!supabase) return <div className="auth"><h1>NEXOR CHAT ROOM</h1><p>اتصال Supabase تنظیم نشده است.</p>{notice}</div>;
+  if (!session) return <div className="auth"><div className="panel"><h1>NEXOR <span>CHAT ROOM</span></h1><p>ورود به اجتماع زنده</p><input placeholder="نام کاربری (برای ثبت‌نام)" value={username} onChange={e => setUsername(e.target.value)} /><input placeholder="ایمیل" value={email} onChange={e => setEmail(e.target.value)} /><input type="password" placeholder="رمز عبور" value={password} onChange={e => setPassword(e.target.value)} /><button onClick={() => authenticate(false)}>ورود</button><button className="alt" onClick={() => authenticate(true)}>ثبت‌نام</button>{notice}</div></div>;
+
+  return <div className="app"><aside><h2>NEXOR<span>CHAT ROOM</span></h2><p>◈ {room ? room.title : 'اتاق عمومی'}</p><div className="user">{profile ? profile.username : session.user.email}<button onClick={() => supabase.auth.signOut()}><LogOut /></button></div></aside><main><header><Hash /><div><b>{room ? room.title : 'چت عمومی'}</b><small>گفتگوی زنده NEXOR</small></div><i>● LIVE</i></header><div className="welcome">به چت‌روم NEXOR خوش آمدی ✦</div><section className="feed">{messages.map((m, i) => { const p = m.profile; const admin = p && p.role === 'admin'; const staff = p && p.role === 'moderator'; const vip = p && p.vip_until && new Date(p.vip_until) > new Date(); return <article key={m.id || i}><b>{p ? p.username : 'کاربر'} {admin && <label>مدیر <ShieldCheck size={12} /></label>} {staff && <label>ناظر</label>} {p && p.is_verified && <label className="blue">✓ تیک آبی</label>} {vip && <label className="gold"><Crown size={12} /> VIP</label>}</b><p>{m.body}</p><small>{m.created_at ? new Date(m.created_at).toLocaleTimeString('fa-IR') : ''}</small></article>; })}<div ref={endRef} /></section><footer><input value={text} onChange={e => setText(e.target.value)} onKeyDown={e => e.key === 'Enter' && sendMessage()} placeholder="پیامت رو بنویس…" /><button onClick={sendMessage}><Send /></button></footer>{notice}</main></div>;
+}
+createRoot(document.getElementById('root')).render(<App />);
