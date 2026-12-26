@@ -93,10 +93,23 @@ function App() {
 
   async function authenticate(signUp) {
     setNotice('');
-    const result = signUp
-      ? await supabase.auth.signUp({ email, password, options: { data: { username } } })
-      : await supabase.auth.signInWithPassword({ email, password });
-    setNotice(result.error ? result.error.message : (signUp ? 'ثبت‌نام انجام شد؛ اگر تأیید ایمیل فعال است ایمیلت را بررسی کن.' : 'ورود موفق بود.'));
+    if (!email.trim() || !password) {
+      setNotice('ایمیل و رمز عبور را وارد کن.');
+      return;
+    }
+    try {
+      const result = signUp
+        ? await supabase.auth.signUp({ email: email.trim(), password, options: { data: { username: username.trim() } } })
+        : await supabase.auth.signInWithPassword({ email: email.trim(), password });
+      if (result.error) {
+        setNotice(result.error.message + (result.error.status ? ' (HTTP ' + result.error.status + ')' : ''));
+      } else {
+        setNotice(signUp ? 'ثبت‌نام انجام شد؛ اگر تأیید ایمیل فعال است ایمیلت را بررسی کن.' : 'ورود موفق بود.');
+      }
+    } catch (error) {
+      const msg = error && error.message ? error.message : String(error);
+      setNotice('خطای اتصال به Supabase: ' + msg + ' | اگر Failed to fetch می‌بینی، درخواست از مرورگر به سرور نرسیده؛ احتمال شبکه/VPN/DNS یا تنظیمات API است، نه رمز عبور.');
+    }
   }
 
   async function sendMessage() {
