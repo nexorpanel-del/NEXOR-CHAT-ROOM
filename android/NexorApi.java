@@ -107,7 +107,7 @@ public class NexorApi {
         format.setTimeZone(java.util.TimeZone.getTimeZone("UTC"));
         java.util.Date date;
         try {
-            String normalized = expiry.replace("Z", "").replaceAll("\\.\\d{3,}", "");
+            String normalized = expiry.length() >= 19 ? expiry.substring(0, 19) : expiry;
             date = format.parse(normalized);
         } catch (Exception e) {
             return false;
