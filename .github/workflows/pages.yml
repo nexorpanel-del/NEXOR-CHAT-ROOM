@@ -28,6 +28,13 @@ jobs:
       - name: Build website
         run: npm run build
         timeout-minutes: 5
+      - name: Verify Pages output and compiled entry
+        run: |
+          test -f dist/index.html
+          test -f dist/assets/nexor-app.js
+          grep -q '/NEXOR-CHAT-ROOM/assets/nexor-app.js' dist/index.html
+          ! grep -q './src/main.jsx' dist/index.html
+          echo 'Verified: built dist has compiled app entry and Pages base path.'
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist
