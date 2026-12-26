@@ -1,5 +1,7 @@
 import java.net.URLEncoder;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
 import okhttp3.Response;
@@ -27,6 +29,7 @@ public class NexorRealtime {
     private final String filter;
     private final String topic;
     private long ref = 1;
+    private ScheduledExecutorService heartbeat;
 
     public NexorRealtime(String tableName, String filterValue, EventListener callback) {
         table = tableName;
@@ -72,6 +75,19 @@ public class NexorRealtime {
                         join.put("join_ref", "1");
                         webSocket.send(join.toString());
                         if (listener != null) listener.onStatus("connected");
+                        heartbeat = Executors.newSingleThreadScheduledExecutor();
+                        heartbeat.scheduleAtFixedRate(new Runnable() {
+                            public void run() {
+                                try {
+                                    JSONObject beat = new JSONObject();
+                                    beat.put("topic", "phoenix");
+                                    beat.put("event", "heartbeat");
+                                    beat.put("payload", new JSONObject());
+                                    beat.put("ref", String.valueOf(ref++));
+                                    if (socket != null) socket.send(beat.toString());
+                                } catch (Exception ignored) { }
+                            }
+                        }, 20, 25, TimeUnit.SECONDS);
                     } catch (Exception e) {
                         if (listener != null) listener.onStatus("error: " + e.getMessage());
                     }
@@ -115,6 +131,7 @@ public class NexorRealtime {
     }
 
     public void close() {
+        if (heartbeat != null) heartbeat.shutdownNow();
         if (socket != null) socket.close(1000, "client closing");
         client.dispatcher().executorService().shutdown();
         client.connectionPool().evictAll();
