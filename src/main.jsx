@@ -15,6 +15,7 @@ function App() {
   const [room, setRoom] = useState(null);
   const [notice, setNotice] = useState('');
   const endRef = useRef(null);
+  const realtimeRef = useRef(null);
 
   useEffect(() => {
     if (!supabase) {
@@ -52,7 +53,13 @@ function App() {
       await loadMessages(r.data.id);
     }
     init();
-    return () => { active = false; };
+    return () => {
+      active = false;
+      if (realtimeRef.current) {
+        supabase.removeChannel(realtimeRef.current);
+        realtimeRef.current = null;
+      }
+    };
   }, [session]);
 
   async function loadMessages(roomId) {
@@ -69,7 +76,8 @@ function App() {
       if (!p.error) (p.data || []).forEach(x => profiles[x.id] = x);
     }
     setMessages(rows.map(m => Object.assign({}, m, { profile: profiles[m.user_id] || null })));
-    supabase.channel('nexor-room-' + roomId)
+    if (realtimeRef.current) supabase.removeChannel(realtimeRef.current);
+    realtimeRef.current = supabase.channel('nexor-room-' + roomId)
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages', filter: 'room_id=eq.' + roomId }, async payload => {
         const newMessage = payload.new;
         let userProfile = null;
