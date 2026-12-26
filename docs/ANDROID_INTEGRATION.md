@@ -73,6 +73,21 @@ public class NexorApi {
         return new JSONObject(response);
     }
 
+    // Create a profile and auth account using the same signup as the website.
+    public static JSONObject signUp(String email, String password, String username) throws Exception {
+        JSONObject data = new JSONObject();
+        data.put("email", email);
+        data.put("password", password);
+        JSONObject userData = new JSONObject();
+        userData.put("username", username);
+        JSONObject options = new JSONObject();
+        options.put("data", userData);
+        data.put("data", userData);
+        JSONObject result = request("POST", "/auth/v1/signup", data);
+        if (result.has("access_token")) accessToken = result.getString("access_token");
+        return result;
+    }
+
     // Sign in with the SAME email/password used on the website.
     public static JSONObject signIn(String email, String password) throws Exception {
         JSONObject data = new JSONObject();
@@ -139,7 +154,7 @@ public class NexorApi {
 
 Run these methods in a background task (for example, AsyncTask). On successful login:
 
-1. Call `NexorApi.signIn(email, password)`.
+1. For a new user call `NexorApi.signUp(email, password, username)`; for an existing user call `NexorApi.signIn(email, password)`. If email confirmation is enabled in the Supabase dashboard, the user must confirm before receiving a session.
 2. Read `user.id` from the returned JSON object and save the `access_token` only in the app's private session state.
 3. Call `getMyProfile(userId)` to read username, role, blue verification and `vip_until`.
 4. Call `getRooms()`, then `getMessages(roomId)`.
