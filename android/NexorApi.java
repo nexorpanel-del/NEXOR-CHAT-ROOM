@@ -95,6 +95,31 @@ public class NexorApi {
         return request("GET", path, null).getJSONArray("rows");
     }
 
+    public static boolean isVerified(JSONArray profileRows) throws Exception {
+        return profileRows.length() > 0 && profileRows.getJSONObject(0).optBoolean("is_verified", false);
+    }
+
+    public static boolean hasActiveVip(JSONArray profileRows) throws Exception {
+        if (profileRows.length() == 0) return false;
+        String expiry = profileRows.getJSONObject(0).optString("vip_until", "");
+        if (expiry.length() == 0 || "null".equals(expiry)) return false;
+        java.text.SimpleDateFormat format = new java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", java.util.Locale.US);
+        format.setTimeZone(java.util.TimeZone.getTimeZone("UTC"));
+        java.util.Date date;
+        try {
+            String normalized = expiry.replace("Z", "").replaceAll("\\.\\d{3,}", "");
+            date = format.parse(normalized);
+        } catch (Exception e) {
+            return false;
+        }
+        return date != null && date.getTime() > System.currentTimeMillis();
+    }
+
+    public static String getVipExpiry(JSONArray profileRows) throws Exception {
+        if (profileRows.length() == 0) return "";
+        return profileRows.getJSONObject(0).optString("vip_until", "");
+    }
+
     public static JSONArray getRooms() throws Exception {
         String path = "/rest/v1/chat_rooms?select=id,slug,title,description,is_public&order=created_at.asc";
         return request("GET", path, null).getJSONArray("rows");
