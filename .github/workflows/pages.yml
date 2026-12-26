@@ -13,6 +13,9 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      VITE_SUPABASE_URL: https://xupptsvdkrwzggptsqlv.supabase.co
+      VITE_SUPABASE_ANON_KEY: sb_publishable_DpjffyB-OVh7KmqCArAJiA_4mjMq3lS
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
