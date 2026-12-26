@@ -16,6 +16,7 @@ public class NexorApi {
     public static final String SUPABASE_URL = "https://xupptsvdkrwzggptsqlv.supabase.co";
     public static final String PUBLISHABLE_KEY = "PASTE_SUPABASE_PUBLISHABLE_KEY";
     public static String accessToken = "";
+    public static String refreshToken = "";
 
     private static JSONObject request(String method, String path, JSONObject body) throws Exception {
         URL url = new URL(SUPABASE_URL + path);
@@ -63,6 +64,7 @@ public class NexorApi {
         data.put("data", metadata);
         JSONObject result = request("POST", "/auth/v1/signup", data);
         if (result.has("access_token")) accessToken = result.getString("access_token");
+        if (result.has("refresh_token")) refreshToken = result.getString("refresh_token");
         return result;
     }
 
@@ -72,6 +74,17 @@ public class NexorApi {
         data.put("password", password);
         JSONObject result = request("POST", "/auth/v1/token?grant_type=password", data);
         accessToken = result.getString("access_token");
+        if (result.has("refresh_token")) refreshToken = result.getString("refresh_token");
+        return result;
+    }
+
+    public static JSONObject refreshSession() throws Exception {
+        if (refreshToken == null || refreshToken.length() == 0) throw new Exception("No refresh token. Sign in again.");
+        JSONObject data = new JSONObject();
+        data.put("refresh_token", refreshToken);
+        JSONObject result = request("POST", "/auth/v1/token?grant_type=refresh_token", data);
+        accessToken = result.getString("access_token");
+        if (result.has("refresh_token")) refreshToken = result.getString("refresh_token");
         return result;
     }
 
@@ -128,5 +141,6 @@ public class NexorApi {
 
     public static void signOut() {
         accessToken = "";
+        refreshToken = "";
     }
 }
