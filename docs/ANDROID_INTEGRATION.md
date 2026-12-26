@@ -20,7 +20,11 @@ Add this inside the manifest's `<manifest>` element:
 
 This approach uses Android's built-in `HttpURLConnection` and `org.json`; it does not require Kotlin or Java 8 lambdas. Put network calls on a background thread / AsyncTask, never directly on the UI thread.
 
-Create `NexorApi.java`:
+Copy [`android/NexorApi.java`](../android/NexorApi.java) into your app's Java source package (add your package declaration if required). It contains the helper class below and the same methods.
+
+The Java helper source is also available directly here: [NexorApi.java](../android/NexorApi.java).
+
+
 
 ```java
 import java.io.*;
