@@ -175,20 +175,48 @@ function App() {
   }
 
   async function moderate(person, action) {
-    if (!isAdmin || person.id === session.user.id) return;
+    if (!isAdmin || person.id === session.user.id) {
+      setNotice('این عملیات فقط برای مالک و روی حساب‌های دیگر مجاز است.');
+      return;
+    }
     let patch = {};
     if (action === 'verify') patch.is_verified = !person.is_verified;
     if (action === 'ban') patch.is_banned = !person.is_banned;
-    if (action === 'vip_grant') { const currentExpiry = person.vip_until ? new Date(person.vip_until).getTime() : 0; patch.vip_until = new Date(Math.max(Date.now(), currentExpiry) + 30 * 86400000).toISOString(); }
+    if (action === 'vip_grant') {
+      const currentExpiry = person.vip_until ? new Date(person.vip_until).getTime() : 0;
+      patch.vip_until = new Date(Math.max(Date.now(), currentExpiry) + 30 * 86400000).toISOString();
+    }
     if (action === 'vip_revoke') patch.vip_until = null;
     if (action === 'mod') patch.role = person.role === 'moderator' ? 'member' : 'moderator';
-    const result = await supabase.from('profiles').update(patch).eq('id', person.id);
-    if (result.error) { setNotice('تغییر پروفایل انجام نشد: ' + result.error.message); return; }
-    const auditAction = action === 'vip_grant' ? 'vip_grant' : action === 'vip_revoke' ? 'vip_revoke' : action === 'verify' ? 'verify' : action === 'ban' ? (patch.is_banned ? 'ban' : 'unban') : 'role_change';
-    const audit = await supabase.from('moderation_actions').insert({ target_user: person.id, moderator_id: session.user.id, action: auditAction, details: Object.assign({ operation: action }, patch) });
-    setProfiles(current => current.map(p => p.id === person.id ? Object.assign({}, p, patch) : p));
-    if (audit.error) setNotice('تغییر ذخیره شد، اما گزارش مدیریت ثبت نشد: ' + audit.error.message);
-    else setNotice('تغییرات کاربر و گزارش مدیریت با موفقیت ذخیره شد.');
+    if (!Object.keys(patch).length) return;
+    setBusy(true);
+    setNotice('در حال ذخیره تغییرات مدیریت…');
+    try {
+      // SELECT after UPDATE verifies the RLS policy actually allowed the profile change.
+      const result = await supabase.from('profiles').update(patch).eq('id', person.id)
+        .select('id,username,role,is_verified,vip_until,is_banned').maybeSingle();
+      if (result.error) {
+        setNotice('تغییر ذخیره نشد؛ دسترسی مدیریت یا سیاست RLS را بررسی کن: ' + result.error.message);
+        return;
+      }
+      if (!result.data) {
+        setNotice('هیچ پروفایلی تغییر نکرد. مالکیت اکانت یا سیاست RLS اجازه این عملیات را نداده.');
+        return;
+      }
+      const auditAction = action === 'vip_grant' ? 'vip_grant' : action === 'vip_revoke' ? 'vip_revoke' : action === 'verify' ? 'verify' : action === 'ban' ? (patch.is_banned ? 'ban' : 'unban') : 'role_change';
+      const audit = await supabase.from('moderation_actions').insert({
+        target_user: person.id, moderator_id: session.user.id,
+        action: auditAction, details: Object.assign({ operation: action }, patch)
+      });
+      setProfiles(current => current.map(p => p.id === person.id ? Object.assign({}, p, result.data) : p));
+      if (profile && profile.id === person.id) setProfile(result.data);
+      if (audit.error) setNotice('تغییر کاربر ذخیره شد، اما گزارش مدیریت ثبت نشد: ' + audit.error.message);
+      else setNotice(action === 'vip_grant' ? 'کارت VIP برای ۳۰ روز اعطا/تمدید شد.' : action === 'vip_revoke' ? 'کارت VIP لغو شد.' : action === 'verify' ? (result.data.is_verified ? 'تیک آبی فعال شد.' : 'تیک آبی لغو شد.') : action === 'ban' ? (result.data.is_banned ? 'حساب مسدود شد.' : 'مسدودیت حساب برداشته شد.') : 'نقش ناظر به‌روزرسانی شد.');
+    } catch (e) {
+      setNotice('خطای مدیریت: ' + (e && e.message ? e.message : String(e)));
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function createRoom() {
