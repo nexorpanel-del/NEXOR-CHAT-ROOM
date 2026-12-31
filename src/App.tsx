@@ -145,6 +145,7 @@ export default function App() {
   const [replyTarget, setReplyTarget] = useState<ChatMessage | null>(null);
   const [reportBotTarget, setReportBotTarget] = useState<ChatMessage | null>(null);
   const [reactionMap, setReactionMap] = useState<Record<string, Array<{ emoji: string; count: number; reacted: boolean }>>>({});
+  const [activeReactionMessageId, setActiveReactionMessageId] = useState<string | null>(null);
   const [inboxFilter, setInboxFilter] = useState<'all' | 'dm' | 'group' | 'channel'>('all');
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [dms, setDms] = useState<any[]>([]);
@@ -1630,16 +1631,28 @@ export default function App() {
                   <button onClick={() => setReplyTarget(message)} className="inline-flex items-center gap-1 hover:text-violet-300"><Reply size={12}/> پاسخ</button>
                   {mine && <button onClick={()=>deleteOwnMessage(message)} className="hover:text-rose-300">حذف پیام</button>}
                   {!mine && <button onClick={()=>reportMessage(message)} className="hover:text-amber-200">گزارش با ربات</button>}
+                  <button onClick={() => setActiveReactionMessageId(current => current === message.id ? null : message.id)}
+                    className={'inline-flex items-center gap-1 ' + (activeReactionMessageId === message.id ? 'text-violet-300' : 'hover:text-violet-300')}>
+                    <Smile size={12}/> واکنش
+                  </button>
                 </div>
-                <div className="mt-2 flex flex-wrap gap-1">
+                {activeReactionMessageId === message.id && <div className="mt-2 flex flex-wrap items-center gap-2 rounded-xl border border-violet-400/20 bg-black/20 p-2">
+                  <span className="w-full text-[9px] muted">واکنش خودت را انتخاب کن</span>
                   {['👍','❤️','😂','😮','🔥','👏'].map(emoji => {
                     const item = reactions.find(reaction => reaction.emoji === emoji);
-                    return <button key={emoji} onClick={() => toggleReaction(message, emoji)}
-                      className={'rounded-full border px-2 py-1 text-[10px] transition ' + (item?.reacted ? 'border-violet-400/50 bg-violet-500/15' : 'border-white/10 bg-black/5 hover:bg-white/10')}>
-                      {emoji}{item ? ' ' + item.count : ''}
+                    return <button key={emoji} onClick={() => { toggleReaction(message, emoji); setActiveReactionMessageId(null); }}
+                      aria-label={'واکنش ' + emoji}
+                      className={'grid h-9 w-9 place-items-center rounded-full border text-base transition ' + (item?.reacted ? 'border-violet-400/60 bg-violet-500/20' : 'border-white/10 bg-white/5 hover:bg-white/10')}>
+                      {emoji}
                     </button>;
                   })}
-                </div>
+                </div>}
+                {reactions.length > 0 && <div className="mt-2 flex flex-wrap gap-1">
+                  {reactions.map(item => <button key={item.emoji} onClick={() => toggleReaction(message, item.emoji)}
+                    className={'rounded-full border px-2 py-1 text-[10px] transition ' + (item.reacted ? 'border-violet-400/50 bg-violet-500/15' : 'border-white/10 bg-black/5 hover:bg-white/10')}>
+                    {item.emoji} {item.count}
+                  </button>)}
+                </div>}
               </div>
             </div>;
           })}
