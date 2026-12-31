@@ -483,6 +483,12 @@ button:disabled{cursor:not-allowed;opacity:.48}
 .telegram-app-shell .btn-primary{
   background:linear-gradient(110deg,var(--nx-accent),var(--nx-secondary))!important;border-color:var(--nx-line)!important;
 }
+.telegram-app-shell .border-t.bg-\\[\\#0d0f1e\\]\\/85{
+  background:var(--nx-shell)!important;border-color:var(--nx-border)!important;
+}
+.telegram-app-shell .border-violet-300\\/15.bg-\\[\\#151528\\]{
+  background:var(--nx-surface)!important;border-color:var(--nx-border)!important;
+}
 .telegram-app-shell [class*="bg-black/"]{
   background:var(--nx-surface)!important;
 }
