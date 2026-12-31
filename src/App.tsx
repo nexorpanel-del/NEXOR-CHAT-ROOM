@@ -804,7 +804,7 @@ export default function App() {
           <div className="hidden items-center gap-2 rounded-full border border-emerald-400/20 bg-emerald-400/5 px-3 py-2 text-[10px] text-emerald-200 sm:flex"><span className="online-dot"/>{onlineCount} آنلاین</div>
           {isVip && <span className="badge-vip hidden sm:inline-flex"><Crown size={12}/> عضویت VIP</span>}
           <a className="btn-soft inline-flex items-center gap-2 text-[10px] sm:text-xs" href="https://github.com/nexorpanel-del/NEXOR-CHAT-ROOM/releases/latest/download/NEXOR-CHAT.apk" target="_blank" rel="noreferrer" title="دانلود نسخه اندروید NEXOR CHAT">⬇ دانلود APK</a>
-          {target && (target.kind==='group' || target.kind==='channel') && (target.role==='owner'||target.role==='admin') && <button className="btn-soft hidden items-center gap-2 sm:flex" onClick={copyInvite}><Copy size={14}/> لینک دعوت</button>}
+          {target && (target.kind === 'group' || target.kind === 'channel') && target.joined && (target.isPublic || target.role === 'owner' || target.role === 'admin') && <button className="btn-soft hidden items-center gap-2 sm:flex" onClick={target.isPublic ? copySpacePublicLink : copyInvite}><Copy size={14}/> {target.isPublic ? 'لینک اختصاصی NEXOR' : 'لینک دعوت'}</button>}
         </div>
       </header>
 
