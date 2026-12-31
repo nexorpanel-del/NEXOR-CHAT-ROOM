@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Session } from '@supabase/supabase-js';
 import {
   BadgeCheck, Ban, Bell, Check, CheckCheck, ChevronLeft, Copy, Crown, Hash, Image as ImageIcon,
-  Bot, Home, Link2, Lock, LogOut, MessageCircle, MoreVertical, Palette, Plus, Radio, Reply, Search, Send, Settings, Shield, ShieldCheck, Smile, Trophy, UserRound, Users, X
+  Bot, Home, Link2, Lock, LogOut, MessageCircle, MoreVertical, Palette, Plus, Radio, Reply, Search, Send, Settings, Shield, ShieldCheck, Smile, SquareSlash, Trophy, UserRound, Users, X
 } from 'lucide-react';
 import { supabase } from './lib/supabase';
 
@@ -42,6 +42,9 @@ type WarbotSnapshot = {
     round_number: number;
     max_rounds: number;
     winner_user_id: string | null;
+    world_event_title?: string;
+    world_event_description?: string;
+    world_event_action?: string;
   } | null;
   players: WarbotPlayer[];
   events: Array<{ id: string; event_type: string; message: string; created_at: string }>;
@@ -263,10 +266,12 @@ function WarbotPanel({
   const actedCount = players.filter(player => player.acted_this_round).length;
   const pendingCount = Math.max(0, players.length - actedCount);
   const actionButtons = [
-    { id: 'economy', icon: '🏙️', title: 'توسعه اقتصاد', detail: '۳ منبع و ۲ امتیاز' },
-    { id: 'diplomacy', icon: '🤝', title: 'دیپلماسی', detail: '۲ نفوذ · هزینه ۱ منبع' },
-    { id: 'research', icon: '🔬', title: 'دانش و فناوری', detail: '۳ امتیاز · هزینه ۱ منبع' },
-    { id: 'stability', icon: '🛡️', title: 'ثبات و زیرساخت', detail: '۳ ثبات · هزینه ۱ منبع' }
+    { id: 'economy', icon: '🏙️', title: 'جهش اقتصادی', detail: '+۳ منبع · +۲ امتیاز' },
+    { id: 'diplomacy', icon: '🤝', title: 'پیمان دیپلماتیک', detail: '+۲ نفوذ · هزینه ۱ منبع' },
+    { id: 'research', icon: '🔬', title: 'نوآوری علمی', detail: '+۲ پژوهش · +۳ امتیاز' },
+    { id: 'stability', icon: '🏛️', title: 'بازسازی کشور', detail: '+۳ ثبات · هزینه ۱ منبع' },
+    { id: 'culture', icon: '🎭', title: 'قدرت فرهنگی', detail: '+نفوذ و ثبات · هزینه ۱ منبع' },
+    { id: 'relief', icon: '🧡', title: 'امداد مردمی', detail: '+۴ ثبات · هزینه ۱ منبع' }
   ];
   return <section className="warbot-card mb-4 flex-shrink-0" dir="rtl">
     <div className="warbot-head">
@@ -274,10 +279,10 @@ function WarbotPanel({
         <div className="warbot-logo"><Bot size={22}/></div>
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <strong>NEXOR WARBOT</strong>
+            <strong>NEXOR WORLD ARENA</strong>
             <span className="warbot-chip">بازی گروهی</span>
           </div>
-          <p>بازی استراتژی خیالی · مخصوص همین گروه</p>
+          <p>فصل جهانی · رقابت ۸ دوری · تا ۱۸ اتحاد</p>
         </div>
       </div>
       {game && <span className={'warbot-status ' + (game.status === 'active' ? 'is-live' : game.status === 'finished' ? 'is-done' : '')}>
@@ -288,13 +293,22 @@ function WarbotPanel({
     {loading ? <div className="warbot-empty">در حال دریافت وضعیت ربات…</div> : !game ? <>
       <div className="warbot-intro">
         <div className="warbot-globe">🌐</div>
-        <div><strong>اتحادها را بساز؛ امتیاز جمع کن!</strong><p>هر عضو یک اتحاد خیالی انتخاب می‌کند و با اقتصاد، دیپلماسی، دانش و ثبات در ۸ دور امتیاز می‌گیرد.</p></div>
+        <div><strong>تاریخ را از نو بازی کن! 🌍</strong><p>یک کشور خیالی بساز، اتحاد تشکیل بده و با تصمیم‌های اقتصادی، فرهنگی و دیپلماتیک مسیر فصل جهانی را تغییر بده.</p></div>
       </div>
       <button className="warbot-primary" onClick={() => onAction('start')} disabled={!!busy}>
         {busy === 'start' ? 'در حال ساخت اتاق…' : '🚀 ساخت اتاق بازی'}
       </button>
-      <p className="warbot-footnote">با ساخت اتاق، خودت اولین بازیکن می‌شوی. برای شروع به حداقل دو نفر نیاز است.</p>
+      <p className="warbot-footnote">هر گروه یک جهان مستقل دارد؛ ۲ تا ۱۸ بازیکن، ۸ دور، رویدادهای تصادفی و یک قهرمان نهایی.</p>
     </> : <>
+      <div className="warbot-world-event">
+        <div className="warbot-world-event-icon">🌍</div>
+        <div className="min-w-0 flex-1">
+          <div className="warbot-world-event-kicker">رویداد زندهٔ این دور</div>
+          <strong>{game.world_event_title || 'تحولات جهانی'}</strong>
+          <p>{game.world_event_description || 'اتحادها برای یک فرصت تازه آماده می‌شوند.'}</p>
+        </div>
+        <span className="warbot-event-bonus">+۳<br/>امتیاز</span>
+      </div>
       <div className="warbot-round-row">
         <div><span>بازیکن‌ها</span><b>{players.length} / ۱۸</b></div>
         {game.status === 'active' && <div><span>دور</span><b>{game.round_number} / {game.max_rounds}</b></div>}
@@ -321,6 +335,14 @@ function WarbotPanel({
             <div><span>پژوهش</span><b>🔬 {me.research}</b></div>
             <div><span>ثبات</span><b>🛡️ {me.stability}</b></div>
             <div><span>امتیاز</span><b>⭐ {me.score}</b></div>
+          </div>
+          <div className="warbot-achievements">
+            {me.resources >= 12 && <span>🏦 اقتصاددان برتر</span>}
+            {me.influence >= 5 && <span>🤝 دیپلمات برجسته</span>}
+            {me.research >= 6 && <span>🔬 پیشگام علم</span>}
+            {me.stability >= 11 && <span>🏛️ سازندهٔ ملی</span>}
+            {me.score >= 15 && <span>⭐ ستارهٔ فصل</span>}
+            {me.resources < 1 && <span className="is-warning">⚡ منابع کم؛ اقتصاد را تقویت کن</span>}
           </div>
           {!me.acted_this_round ? <div className="warbot-action-grid">
             {actionButtons.map(item => <button key={item.id} className="warbot-action-button" onClick={() => onAction(item.id)} disabled={!!busy}>
@@ -408,6 +430,7 @@ export default function App() {
   const [warbotData, setWarbotData] = useState<WarbotSnapshot | null>(null);
   const [warbotLoading, setWarbotLoading] = useState(false);
   const [warbotBusy, setWarbotBusy] = useState<string | null>(null);
+  const [warbotOpen, setWarbotOpen] = useState(false);
   const [spaceEditorOpen, setSpaceEditorOpen] = useState(false);
   const [spaceEditorName, setSpaceEditorName] = useState('');
   const [spaceEditorSlug, setSpaceEditorSlug] = useState('');
@@ -884,8 +907,10 @@ export default function App() {
     if (!session || !target || target.kind !== 'group' || !target.joined) {
       setWarbotData(null);
       setWarbotLoading(false);
+      setWarbotOpen(false);
       return;
     }
+    if (!warbotOpen) { setWarbotLoading(false); return; }
     let active = true;
     const refreshWarbot = async () => {
       const { data, error } = await db.rpc('group_warbot_status', { p_group_id: target.id });
@@ -910,7 +935,13 @@ export default function App() {
       active = false;
       db.removeChannel(gameChannel);
     };
-  }, [target?.id, target?.kind, target?.joined, session?.user.id]);
+  }, [target?.id, target?.kind, target?.joined, session?.user.id, warbotOpen]);
+
+  const openWarbot = () => {
+    if (!target || target.kind !== 'group' || !target.joined) return;
+    setWarbotOpen(true);
+    actWarbot('start');
+  };
 
   const actWarbot = async (action: string) => {
     if (!target || target.kind !== 'group' || !session || warbotBusy) return;
@@ -2040,7 +2071,7 @@ export default function App() {
             </div>)}
           </div>
         </div>}
-        {target.kind === 'group' && target.joined && <WarbotPanel
+        {target.kind === 'group' && target.joined && warbotOpen && <WarbotPanel
           snapshot={warbotData}
           loading={warbotLoading}
           busy={warbotBusy}
@@ -2131,6 +2162,7 @@ export default function App() {
               <ImageIcon size={18}/><input id="attachment-input" type="file" className="hidden" accept="image/*,video/mp4,audio/mpeg,audio/mp4,application/pdf" onChange={e=>setFile(e.target.files?.[0]||null)}/>
             </label> : <button type="button" className="grid h-10 w-10 flex-shrink-0 place-items-center rounded-xl border border-amber-300/20 bg-amber-300/5 text-amber-200/80" title="ویژه کاربران پرمیوم" onClick={()=>setToast('برای ارسال عکس و فایل، عضویت پرمیوم لازم است.')}><Lock size={17}/></button>}
             {isPremium && <button type="button" className="grid h-10 w-10 flex-shrink-0 place-items-center rounded-xl border border-amber-300/20 bg-amber-300/10 text-amber-200" title="استیکرهای ویژه پرمیوم" onClick={()=>setShowStickerPicker(v=>!v)}>✦</button>}
+            {target.kind === 'group' && target.joined && <button type="button" className={'warbot-launch-button ' + (warbotOpen ? 'is-active' : '')} title="فعال‌سازی ربات جنگ جهانی" onClick={()=>warbotOpen ? setWarbotOpen(false) : openWarbot()} aria-label="ربات جنگ جهانی"><SquareSlash size={19}/><span>ربات جنگ جهانی</span></button>}
             <div className="min-w-0 flex-1">
               {file && <div className="mb-1 flex items-center gap-2 text-[10px] text-violet-200">{file.name}<button onClick={()=>setFile(null)}><X size={12}/></button></div>}
               <textarea rows={1} className="max-h-28 min-h-10 w-full resize-y bg-transparent px-2 py-2 text-xs text-white outline-none placeholder:text-slate-600" value={compose} onChange={e=>setCompose(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();sendMessage();}}} placeholder={reportBotTarget ? 'متن گزارش را بنویس…' : replyTarget ? 'پاسخ خود را بنویس…' : 'پیام خود را بنویس…'}/>
