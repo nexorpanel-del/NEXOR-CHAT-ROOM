@@ -1,0 +1,735 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { Session } from '@supabase/supabase-js';
+import {
+  BadgeCheck, Ban, Bell, Check, CheckCheck, ChevronLeft, Copy, Crown, Hash, Image as ImageIcon,
+  LogOut, MessageCircle, Plus, Radio, Search, Send, Settings, Shield, ShieldCheck, Users, X
+} from 'lucide-react';
+import { supabase } from './lib/supabase';
+
+type Tab = 'inbox' | 'discover' | 'groups' | 'channels' | 'profile' | 'owner';
+type Kind = 'dm' | 'group' | 'channel';
+type Target = {
+  id: string;
+  kind: Kind;
+  title: string;
+  peerId?: string;
+  isPublic?: boolean;
+  joined?: boolean;
+  role?: string;
+};
+type Person = {
+  id: string;
+  username: string;
+  display_name?: string;
+  avatar_url?: string | null;
+  bio?: string;
+  role?: string;
+  is_verified?: boolean;
+  vip_until?: string | null;
+  is_banned?: boolean;
+  created_at?: string;
+};
+type ChatMessage = {
+  id: string;
+  sender_id: string;
+  body: string;
+  created_at: string;
+  edited_at?: string | null;
+  deleted_at?: string | null;
+  attachment_path?: string | null;
+  attachment_type?: string | null;
+  profile?: Person | null;
+};
+
+const db: any = supabase;
+const activeVip = (value?: string | null) => !!value && new Date(value).getTime() > Date.now();
+const initials = (name?: string) => (name || 'N').trim().slice(0, 1).toUpperCase();
+const timeLabel = (value?: string) => value ? new Date(value).toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit' }) : '';
+const shortDate = (value?: string) => value ? new Date(value).toLocaleDateString('fa-IR') : '';
+
+function Avatar({ person, size = 42 }: { person?: Partial<Person> | null; size?: number }) {
+  return <div className="avatar" style={{ width: size, height: size, borderRadius: Math.max(11, size * .32), fontSize: Math.max(13, size * .36) }}>
+    {person?.avatar_url ? <img src={person.avatar_url} alt="" /> : initials(person?.display_name || person?.username)}
+  </div>;
+}
+
+function UserBadges({ person }: { person?: Partial<Person> | null }) {
+  if (!person) return null;
+  return <span className="inline-flex flex-wrap items-center gap-1">
+    {person.is_verified && <span className="badge-verified"><BadgeCheck size={11} /> تأییدشده</span>}
+    {activeVip(person.vip_until) && <span className="badge-vip"><Crown size={10} /> VIP</span>}
+  </span>;
+}
+
+function MediaAttachment({ path, type }: { path: string; type?: string | null }) {
+  const [url, setUrl] = useState('');
+  useEffect(() => {
+    let live = true;
+    db.storage.from('nexor-media').createSignedUrl(path, 1800).then(({ data, error }: any) => {
+      if (live && !error && data?.signedUrl) setUrl(data.signedUrl);
+    });
+    return () => { live = false; };
+  }, [path]);
+  if (!url) return <div className="mt-2 text-xs muted">در حال آماده‌سازی فایل…</div>;
+  if (type === 'image') return <a href={url} target="_blank" rel="noreferrer"><img src={url} alt="attachment" className="mt-2 max-h-72 max-w-full rounded-xl border border-white/10 object-contain" /></a>;
+  return <a className="mt-2 inline-flex items-center gap-2 text-sm text-sky-300 underline" href={url} target="_blank" rel="noreferrer">مشاهده فایل پیوست</a>;
+}
+
+export default function App() {
+  const [session, setSession] = useState<Session | null>(null);
+  const [booting, setBooting] = useState(true);
+  const [phone, setPhone] = useState('');
+  const [otp, setOtp] = useState('');
+  const [usernameForSignup, setUsernameForSignup] = useState('');
+  const [otpSent, setOtpSent] = useState(false);
+  const [authBusy, setAuthBusy] = useState(false);
+  const [notice, setNotice] = useState('');
+  const [profile, setProfile] = useState<Person | null>(null);
+  const [isOwner, setIsOwner] = useState(false);
+  const [tab, setTab] = useState<Tab>('inbox');
+  const [target, setTarget] = useState<Target | null>(null);
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [dms, setDms] = useState<any[]>([]);
+  const [groups, setGroups] = useState<any[]>([]);
+  const [channels, setChannels] = useState<any[]>([]);
+  const [onlineCount, setOnlineCount] = useState(0);
+  const [compose, setCompose] = useState('');
+  const [file, setFile] = useState<File | null>(null);
+  const [sending, setSending] = useState(false);
+  const [searchText, setSearchText] = useState('');
+  const [searchUsers, setSearchUsers] = useState<Person[]>([]);
+  const [searchGroups, setSearchGroups] = useState<any[]>([]);
+  const [searchChannels, setSearchChannels] = useState<any[]>([]);
+  const [searching, setSearching] = useState(false);
+  const [displayName, setDisplayName] = useState('');
+  const [bio, setBio] = useState('');
+  const [newUsername, setNewUsername] = useState('');
+  const [avatarFile, setAvatarFile] = useState<File | null>(null);
+  const [adminUsers, setAdminUsers] = useState<Person[]>([]);
+  const [adminStats, setAdminStats] = useState<Record<string, number>>({});
+  const [reports, setReports] = useState<any[]>([]);
+  const [auditLogs, setAuditLogs] = useState<any[]>([]);
+  const [adminQuery, setAdminQuery] = useState('');
+  const messageEnd = useRef<HTMLDivElement | null>(null);
+  const activeChannel = useRef<any>(null);
+
+  const setToast = (message: string) => {
+    setNotice(message);
+    window.setTimeout(() => setNotice(''), 5200);
+  };
+
+  const refreshLists = useCallback(async (userId: string) => {
+    const [memberRows, groupRows, channelRows, convRows] = await Promise.all([
+      db.from('group_members').select('group_id,role,last_read_at').eq('user_id', userId),
+      db.from('groups').select('id,name,slug,description,is_public,owner_id,created_at').order('created_at', { ascending: false }).limit(100),
+      db.from('channels').select('id,name,slug,description,is_public,owner_id,created_at').order('created_at', { ascending: false }).limit(100),
+      db.from('conversation_members').select('conversation_id,last_read_at').eq('user_id', userId)
+    ]);
+    const membershipMap: Record<string, any> = {};
+    (memberRows.data || []).forEach((r: any) => { membershipMap[r.group_id] = r; });
+    setGroups((groupRows.data || []).map((g: any) => ({ ...g, membership: membershipMap[g.id] || null })));
+    const channelMembers = await db.from('channel_members').select('channel_id,role,last_read_at').eq('user_id', userId);
+    const channelMap: Record<string, any> = {};
+    (channelMembers.data || []).forEach((r: any) => { channelMap[r.channel_id] = r; });
+    setChannels((channelRows.data || []).map((c: any) => ({ ...c, membership: channelMap[c.id] || null })));
+
+    const conversationIds = (convRows.data || []).map((r: any) => r.conversation_id);
+    if (!conversationIds.length) { setDms([]); return; }
+    const conversations = await db.from('private_conversations')
+      .select('id,participant_a,participant_b,updated_at').in('id', conversationIds).order('updated_at', { ascending: false });
+    const peerIds = Array.from(new Set((conversations.data || []).map((c: any) => c.participant_a === userId ? c.participant_b : c.participant_a)));
+    const people = peerIds.length ? await db.from('profiles')
+      .select('id,username,display_name,avatar_url,is_verified,vip_until,bio').in('id', peerIds) : { data: [] };
+    const peopleMap: Record<string, Person> = {};
+    (people.data || []).forEach((p: Person) => { peopleMap[p.id] = p; });
+    setDms((conversations.data || []).map((c: any) => {
+      const peerId = c.participant_a === userId ? c.participant_b : c.participant_a;
+      return { ...c, peerId, peer: peopleMap[peerId] || null };
+    }));
+  }, []);
+
+  const loadProfile = useCallback(async (userId: string) => {
+    const { data, error } = await db.from('profiles')
+      .select('id,username,display_name,avatar_url,bio,role,is_verified,vip_until,is_banned,created_at')
+      .eq('id', userId).maybeSingle();
+    if (error) { setToast('پروفایل بارگذاری نشد: ' + error.message); return; }
+    if (data?.is_banned) {
+      await db.auth.signOut();
+      setToast('این حساب توسط مدیریت محدود شده است.');
+      return;
+    }
+    setProfile(data || null);
+    setDisplayName(data?.display_name || '');
+    setBio(data?.bio || '');
+    setNewUsername(data?.username || '');
+    const { data: ownerRow } = await db.from('admin_roles').select('user_id').eq('user_id', userId).maybeSingle();
+    setIsOwner(!!ownerRow);
+    await refreshLists(userId);
+  }, [refreshLists]);
+
+  const loadMessages = useCallback(async (selected: Target) => {
+    const table = selected.kind === 'dm' ? 'private_messages' : selected.kind === 'group' ? 'group_messages' : 'channel_messages';
+    const column = selected.kind === 'dm' ? 'conversation_id' : selected.kind === 'group' ? 'group_id' : 'channel_id';
+    const { data, error } = await db.from(table).select('*').eq(column, selected.id)
+      .is('deleted_at', null).order('created_at', { ascending: true }).limit(250);
+    if (error) { setToast('بارگذاری پیام‌ها ناموفق بود: ' + error.message); setMessages([]); return; }
+    const rows = data || [];
+    const senderIds = Array.from(new Set(rows.map((m: any) => m.sender_id).filter(Boolean)));
+    const { data: people } = senderIds.length ? await db.from('profiles')
+      .select('id,username,display_name,avatar_url,role,is_verified,vip_until').in('id', senderIds) : { data: [] };
+    const map: Record<string, Person> = {};
+    (people || []).forEach((p: Person) => { map[p.id] = p; });
+    setMessages(rows.map((m: any) => ({ ...m, profile: map[m.sender_id] || null })));
+    if (selected.kind === 'dm') {
+      await db.from('conversation_members').update({ last_read_at: new Date().toISOString() })
+        .eq('conversation_id', selected.id).eq('user_id', session?.user.id);
+    } else if (selected.kind === 'group') {
+      await db.from('group_members').update({ last_read_at: new Date().toISOString() })
+        .eq('group_id', selected.id).eq('user_id', session?.user.id);
+    } else {
+      await db.from('channel_members').update({ last_read_at: new Date().toISOString() })
+        .eq('channel_id', selected.id).eq('user_id', session?.user.id);
+    }
+  }, [session?.user.id]);
+
+  useEffect(() => {
+    let alive = true;
+    db.auth.getSession().then(({ data }: any) => {
+      if (alive) { setSession(data.session || null); setBooting(false); }
+    }).catch(() => { if (alive) setBooting(false); });
+    const { data } = db.auth.onAuthStateChange((_event: string, next: Session | null) => setSession(next));
+    return () => { alive = false; data.subscription.unsubscribe(); };
+  }, []);
+
+  useEffect(() => {
+    if (!session?.user.id) {
+      setProfile(null); setIsOwner(false); setTarget(null); setMessages([]);
+      return;
+    }
+    loadProfile(session.user.id);
+  }, [session?.user.id, loadProfile]);
+
+  useEffect(() => {
+    if (!session?.user.id) return;
+    const heartbeat = async () => {
+      await db.from('online_presence').upsert({
+        user_id: session.user.id, room_id: null, last_seen: new Date().toISOString(), is_online: true
+      }, { onConflict: 'user_id' });
+      const { count } = await db.from('online_presence').select('user_id', { count: 'exact', head: true })
+        .eq('is_online', true).gte('last_seen', new Date(Date.now() - 120000).toISOString());
+      setOnlineCount(count || 0);
+    };
+    heartbeat();
+    const timer = window.setInterval(heartbeat, 30000);
+    return () => {
+      window.clearInterval(timer);
+      db.from('online_presence').update({ is_online: false, last_seen: new Date().toISOString() }).eq('user_id', session.user.id);
+    };
+  }, [session?.user.id]);
+
+  useEffect(() => {
+    if (!target || !session) return;
+    loadMessages(target);
+    if (activeChannel.current) db.removeChannel(activeChannel.current);
+    const table = target.kind === 'dm' ? 'private_messages' : target.kind === 'group' ? 'group_messages' : 'channel_messages';
+    const column = target.kind === 'dm' ? 'conversation_id' : target.kind === 'group' ? 'group_id' : 'channel_id';
+    activeChannel.current = db.channel('nexor-' + target.kind + '-' + target.id)
+      .on('postgres_changes', { event: '*', schema: 'public', table, filter: column + '=eq.' + target.id }, () => loadMessages(target))
+      .subscribe();
+    return () => {
+      if (activeChannel.current) {
+        db.removeChannel(activeChannel.current);
+        activeChannel.current = null;
+      }
+    };
+  }, [target?.id, target?.kind, session?.user.id, loadMessages]);
+
+  useEffect(() => {
+    const raw = window.location.hash;
+    if (!session || !raw.startsWith('#/invite/')) return;
+    const token = decodeURIComponent(raw.slice('#/invite/'.length));
+    if (token.length < 24) return;
+    db.rpc('accept_invitation', { p_token: token }).then(({ data, error }: any) => {
+      if (error) setToast('لینک دعوت نامعتبر یا منقضی شده است: ' + error.message);
+      else {
+        setToast('عضویت با موفقیت انجام شد.');
+        window.history.replaceState(null, '', window.location.pathname + window.location.search);
+        refreshLists(session.user.id);
+        if (data?.entity_type === 'group') setTarget({ id: data.entity_id, kind: 'group', title: 'گروه جدید', joined: true });
+        if (data?.entity_type === 'channel') setTarget({ id: data.entity_id, kind: 'channel', title: 'کانال جدید', joined: true });
+      }
+    });
+  }, [session?.user.id, refreshLists]);
+
+  useEffect(() => {
+    messageEnd.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [messages.length]);
+
+  const requestOtp = async () => {
+    const cleanPhone = phone.replace(/[^\d+]/g, '');
+    if (!/^\+[1-9]\d{7,14}$/.test(cleanPhone)) {
+      setToast('شماره را با کد کشور وارد کن؛ نمونه: +994501234567');
+      return;
+    }
+    setAuthBusy(true); setNotice('');
+    const metadata: Record<string, string> = {};
+    if (usernameForSignup.trim()) metadata.username = usernameForSignup.trim().toLowerCase();
+    const { error } = await db.auth.signInWithOtp({
+      phone: cleanPhone,
+      options: { shouldCreateUser: true, data: metadata }
+    });
+    setAuthBusy(false);
+    if (error) setToast('ارسال پیامک انجام نشد: ' + error.message);
+    else { setPhone(cleanPhone); setOtpSent(true); setToast('کد تأیید پیامکی ارسال شد.'); }
+  };
+
+  const verifyOtp = async () => {
+    if (!/^\d{6}$/.test(otp.trim())) { setToast('کد ۶ رقمی را وارد کن.'); return; }
+    setAuthBusy(true);
+    const { error } = await db.auth.verifyOtp({ phone, token: otp.trim(), type: 'sms' });
+    setAuthBusy(false);
+    if (error) setToast('کد تأیید نشد: ' + error.message);
+    else setToast('ورود موفق بود؛ به NEXOR CHAT خوش آمدی.');
+  };
+
+  const openDm = async (person: Person) => {
+    if (!session) return;
+    const { data, error } = await db.rpc('create_private_conversation', { p_other_user: person.id });
+    if (error) { setToast('ساخت گفتگوی خصوصی ناموفق بود: ' + error.message); return; }
+    setTarget({ id: data, kind: 'dm', title: person.display_name || '@' + person.username, peerId: person.id });
+    setTab('inbox');
+    await refreshLists(session.user.id);
+  };
+
+  const doSearch = async () => {
+    const q = searchText.trim();
+    if (q.length < 2) { setToast('برای جستجو حداقل دو حرف وارد کن.'); return; }
+    setSearching(true);
+    const safe = q.replace(/[%,()]/g, ' ').trim();
+    const [byUsername, byName, groupRows, channelRows] = await Promise.all([
+      db.from('profiles').select('id,username,display_name,avatar_url,bio,is_verified,vip_until,role')
+        .ilike('username', '%' + safe + '%').limit(25),
+      db.from('profiles').select('id,username,display_name,avatar_url,bio,is_verified,vip_until,role')
+        .ilike('display_name', '%' + safe + '%').limit(25),
+      db.from('groups').select('id,name,slug,description,is_public,owner_id').eq('is_public', true).ilike('name', '%' + safe + '%').limit(20),
+      db.from('channels').select('id,name,slug,description,is_public,owner_id').eq('is_public', true).ilike('name', '%' + safe + '%').limit(20)
+    ]);
+    const peopleMap: Record<string, Person> = {};
+    [...(byUsername.data || []), ...(byName.data || [])].forEach((p: Person) => { peopleMap[p.id] = p; });
+    setSearchUsers(Object.values(peopleMap));
+    setSearchGroups(groupRows.data || []);
+    setSearchChannels(channelRows.data || []);
+    setSearching(false);
+  };
+
+  const createSpace = async (kind: 'group' | 'channel') => {
+    const name = window.prompt(kind === 'group' ? 'نام گروه جدید' : 'نام کانال جدید');
+    if (!name?.trim()) return;
+    const description = window.prompt('توضیحات کوتاه (اختیاری)') || '';
+    const visibility = window.confirm('این فضا عمومی باشد؟\nOK = عمومی / Cancel = خصوصی');
+    const fn = kind === 'group' ? 'create_group' : 'create_channel';
+    const { data, error } = await db.rpc(fn, {
+      p_name: name.trim(), p_description: description, p_is_public: visibility
+    });
+    if (error) { setToast('ساخت فضا ناموفق بود: ' + error.message); return; }
+    await refreshLists(session!.user.id);
+    setTarget({ id: data, kind, title: name.trim(), isPublic: visibility, joined: true, role: 'owner' });
+    setTab(kind === 'group' ? 'groups' : 'channels');
+    setToast(kind === 'group' ? 'گروه ساخته شد.' : 'کانال ساخته شد.');
+  };
+
+  const joinSpace = async (kind: 'group' | 'channel', id: string) => {
+    const fn = kind === 'group' ? 'join_public_group' : 'join_public_channel';
+    const { error } = await db.rpc(fn, kind === 'group' ? { p_group_id: id } : { p_channel_id: id });
+    if (error) { setToast('عضویت ناموفق بود: ' + error.message); return; }
+    await refreshLists(session!.user.id);
+    const list = kind === 'group' ? groups : channels;
+    const found = list.find((r: any) => r.id === id);
+    setTarget({ id, kind, title: found?.name || 'فضای NEXOR', isPublic: true, joined: true, role: 'member' });
+  };
+
+  const copyInvite = async () => {
+    if (!target) return;
+    const { data, error } = await db.rpc('create_invitation', {
+      p_entity_type: target.kind, p_entity_id: target.id,
+      p_expires_at: new Date(Date.now() + 7 * 86400000).toISOString(), p_max_uses: null
+    });
+    if (error) { setToast('ساخت لینک دعوت ناموفق بود: ' + error.message); return; }
+    const link = window.location.origin + import.meta.env.BASE_URL + '#/invite/' + data;
+    await navigator.clipboard.writeText(link);
+    setToast('لینک دعوت ۷ روزه کپی شد.');
+  };
+
+  const sendMessage = async () => {
+    if (!target || !session || sending || (!compose.trim() && !file)) return;
+    if (target.kind === 'channel' && !['owner','admin'].includes(target.role || '')) {
+      setToast('فقط مدیران کانال اجازه انتشار پست دارند.');
+      return;
+    }
+    setSending(true);
+    let attachmentPath: string | null = null;
+    let attachmentType: string | null = null;
+    try {
+      if (file) {
+        const folder = target.kind === 'dm' ? 'dm' : target.kind === 'group' ? 'groups' : 'channels';
+        const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_').slice(-90);
+        attachmentPath = folder + '/' + target.id + '/' + session.user.id + '/' + Date.now() + '-' + safeName;
+        const upload = await db.storage.from('nexor-media').upload(attachmentPath, file, {
+          upsert: false, contentType: file.type || 'application/octet-stream'
+        });
+        if (upload.error) throw upload.error;
+        attachmentType = file.type.startsWith('image/') ? 'image' : file.type.startsWith('video/') ? 'video' : file.type.startsWith('audio/') ? 'audio' : 'file';
+      }
+      const table = target.kind === 'dm' ? 'private_messages' : target.kind === 'group' ? 'group_messages' : 'channel_messages';
+      const column = target.kind === 'dm' ? 'conversation_id' : target.kind === 'group' ? 'group_id' : 'channel_id';
+      const payload: any = { [column]: target.id, sender_id: session.user.id, body: compose.trim() };
+      if (attachmentPath) { payload.attachment_path = attachmentPath; payload.attachment_type = attachmentType; }
+      const { error } = await db.from(table).insert(payload);
+      if (error) throw error;
+      setCompose(''); setFile(null);
+      const input = document.getElementById('attachment-input') as HTMLInputElement | null;
+      if (input) input.value = '';
+    } catch (e: any) {
+      setToast('ارسال پیام انجام نشد: ' + (e?.message || 'خطای نامشخص'));
+    } finally { setSending(false); }
+  };
+
+  const saveProfile = async () => {
+    if (!session) return;
+    const handle = newUsername.trim().toLowerCase();
+    if (!/^[a-z0-9_]{3,24}$/.test(handle)) { setToast('نام کاربری باید ۳ تا ۲۴ حرف انگلیسی، عدد یا زیرخط باشد.'); return; }
+    let avatarUrl = profile?.avatar_url || null;
+    if (avatarFile) {
+      const ext = (avatarFile.name.split('.').pop() || 'jpg').replace(/[^a-z0-9]/gi, '');
+      const path = session.user.id + '/avatar-' + Date.now() + '.' + ext;
+      const upload = await db.storage.from('nexor-avatars').upload(path, avatarFile, { upsert: true, contentType: avatarFile.type });
+      if (upload.error) { setToast('بارگذاری تصویر ناموفق بود: ' + upload.error.message); return; }
+      avatarUrl = db.storage.from('nexor-avatars').getPublicUrl(path).data.publicUrl;
+    }
+    const { error } = await db.from('profiles').update({
+      username: handle, display_name: displayName.trim().slice(0, 60),
+      bio: bio.trim().slice(0, 250), avatar_url: avatarUrl
+    }).eq('id', session.user.id);
+    if (error) setToast('ذخیره پروفایل ناموفق بود: ' + error.message);
+    else { setAvatarFile(null); await loadProfile(session.user.id); setToast('پروفایل ذخیره شد.'); }
+  };
+
+  const reportMessage = async (message: ChatMessage) => {
+    if (!session || !target) return;
+    const reason = window.prompt('دلیل گزارش این پیام چیست؟');
+    if (!reason?.trim()) return;
+    const targetType = target.kind === 'dm' ? 'private_message' : target.kind === 'group' ? 'group_message' : 'channel_message';
+    const { error } = await db.from('reports').insert({
+      reporter_id: session.user.id, target_type: targetType, target_id: message.id, reason: reason.trim()
+    });
+    setToast(error ? 'ثبت گزارش ناموفق بود: ' + error.message : 'گزارش برای بررسی ارسال شد.');
+  };
+
+  const deleteOwnMessage = async (message: ChatMessage) => {
+    if (!target || !session || message.sender_id !== session.user.id) return;
+    const table = target.kind === 'dm' ? 'private_messages' : target.kind === 'group' ? 'group_messages' : 'channel_messages';
+    const { error } = await db.from(table).update({ deleted_at: new Date().toISOString(), body: 'پیام حذف شد' }).eq('id', message.id);
+    if (error) setToast('حذف پیام انجام نشد: ' + error.message);
+    else loadMessages(target);
+  };
+
+  const loadAdmin = useCallback(async () => {
+    if (!isOwner) return;
+    const [users, reportRows, logs, userCount, groupCount, channelCount, dmCount] = await Promise.all([
+      db.from('profiles').select('id,username,display_name,avatar_url,role,is_verified,vip_until,is_banned,created_at').order('created_at', { ascending: false }).limit(300),
+      db.from('reports').select('*').order('created_at', { ascending: false }).limit(100),
+      db.from('admin_audit_logs').select('*').order('created_at', { ascending: false }).limit(50),
+      db.from('profiles').select('id', { count: 'exact', head: true }),
+      db.from('groups').select('id', { count: 'exact', head: true }),
+      db.from('channels').select('id', { count: 'exact', head: true }),
+      db.from('private_conversations').select('id', { count: 'exact', head: true })
+    ]);
+    if (!users.error) setAdminUsers(users.data || []);
+    if (!reportRows.error) setReports(reportRows.data || []);
+    if (!logs.error) setAuditLogs(logs.data || []);
+    setAdminStats({ users: userCount.count || 0, groups: groupCount.count || 0, channels: channelCount.count || 0, dms: dmCount.count || 0 });
+  }, [isOwner]);
+
+  useEffect(() => { if (tab === 'owner' && isOwner) loadAdmin(); }, [tab, isOwner, loadAdmin]);
+
+  const ownerAction = async (name: string, args: Record<string, any>, success: string) => {
+    const { error } = await db.rpc(name, args);
+    if (error) setToast('عملیات مدیریت ناموفق بود: ' + error.message);
+    else { setToast(success); loadAdmin(); }
+  };
+
+  const reviewReport = async (reportId: string, status: string) => {
+    const { error } = await db.from('reports').update({
+      status, reviewed_by: session?.user.id, reviewed_at: new Date().toISOString()
+    }).eq('id', reportId);
+    if (error) setToast('به‌روزرسانی گزارش ناموفق بود: ' + error.message);
+    else { setToast('وضعیت گزارش ذخیره شد.'); loadAdmin(); }
+  };
+
+  const matchingUsers = useMemo(() => adminUsers.filter(p =>
+    !adminQuery || (p.username + ' ' + (p.display_name || '')).toLowerCase().includes(adminQuery.toLowerCase())
+  ), [adminUsers, adminQuery]);
+
+  const copyProfileLink = async () => {
+    if (!profile) return;
+    const link = window.location.origin + import.meta.env.BASE_URL + '#/user/@' + profile.username;
+    await navigator.clipboard.writeText(link);
+    setToast('لینک پروفایل کپی شد.');
+  };
+
+  const openTarget = (next: Target, nextTab: Tab) => {
+    setTarget(next); setTab(nextTab);
+  };
+
+  if (booting) return <div className="min-h-screen grid place-items-center text-violet-200"><div className="glass rounded-3xl p-8 text-center"><div className="text-3xl font-black tracking-[.3em]">NEXOR</div><p className="mt-3 text-sm muted">در حال اتصال امن به سرور…</p></div></div>;
+
+  if (!session) return <div className="min-h-screen flex items-center justify-center p-5">
+    <div className="glass w-full max-w-md rounded-[30px] p-7 sm:p-9 shadow-neon">
+      <div className="mx-auto grid h-16 w-16 place-items-center rounded-2xl border border-violet-300/30 bg-gradient-to-br from-violet-600 to-blue-700 text-3xl font-black shadow-neon">N</div>
+      <div className="mt-5 text-center">
+        <h1 className="text-3xl font-black tracking-[.16em]">NEXOR <span className="text-violet-300">CHAT</span></h1>
+        <p className="mt-2 text-sm muted">پیام‌رسان آنلاین، سریع و خصوصی</p>
+      </div>
+      <div className="mt-8 space-y-3">
+        {!otpSent ? <>
+          <label className="block text-xs muted">شماره موبایل با کد کشور</label>
+          <input className="input text-left" dir="ltr" value={phone} onChange={e => setPhone(e.target.value)} placeholder="+994501234567" autoComplete="tel" />
+          <label className="block text-xs muted">نام کاربری (برای حساب جدید، اختیاری)</label>
+          <input className="input text-left" dir="ltr" value={usernameForSignup} onChange={e => setUsernameForSignup(e.target.value)} placeholder="nexor_user" />
+          <button className="btn-primary w-full" disabled={authBusy} onClick={requestOtp}>{authBusy ? 'در حال ارسال…' : 'ارسال کد پیامکی'}</button>
+        </> : <>
+          <label className="block text-xs muted">کد ۶ رقمی ارسال‌شده</label>
+          <input className="input text-center text-xl tracking-[.5em]" dir="ltr" inputMode="numeric" maxLength={6} value={otp} onChange={e => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))} placeholder="••••••" />
+          <button className="btn-primary w-full" disabled={authBusy} onClick={verifyOtp}>{authBusy ? 'در حال بررسی…' : 'تأیید کد و ورود'}</button>
+          <button className="btn-soft w-full" onClick={() => { setOtpSent(false); setOtp(''); }}>تغییر شماره موبایل</button>
+        </>}
+      </div>
+      <div className="mt-5 rounded-xl border border-violet-300/15 bg-violet-400/5 p-3 text-xs leading-7 text-violet-100/80">
+        ورود فقط پس از تأیید کد واقعی پیامکی انجام می‌شود. پیامک به تنظیمات ارائه‌دهنده SMS در Supabase نیاز دارد.
+      </div>
+      <p className="mt-5 text-center text-[10px] muted">اتصال رمزنگاری‌شده · NEXOR CHAT</p>
+    </div>
+    {notice && <div className="fixed bottom-5 left-5 right-5 mx-auto max-w-xl rounded-xl border border-violet-400/30 bg-[#201b3d] p-3 text-sm shadow-xl">{notice}</div>}
+  </div>;
+
+  const isVip = activeVip(profile?.vip_until);
+  const isStaff = profile?.role === 'admin' || profile?.role === 'moderator';
+  const isChannelWriter = target?.kind !== 'channel' || ['owner','admin'].includes(target.role || '');
+  const targetMessages = target?.kind === 'dm' ? messages : messages;
+  const navItems: { id: Tab; title: string; icon: React.ReactNode }[] = [
+    { id: 'inbox', title: 'پیام‌ها', icon: <MessageCircle size={19} /> },
+    { id: 'discover', title: 'جستجو', icon: <Search size={19} /> },
+    { id: 'groups', title: 'گروه‌ها', icon: <Users size={19} /> },
+    { id: 'channels', title: 'کانال‌ها', icon: <Radio size={19} /> },
+    { id: 'profile', title: 'پروفایل', icon: <Settings size={19} /> }
+  ];
+
+  return <div className="app-grid grid min-h-screen grid-cols-[280px_minmax(0,1fr)]">
+    <aside className="glass sticky top-0 flex h-screen min-h-0 flex-col border-y-0 border-r-0 p-4">
+      <div className="flex items-center gap-3 px-1 pb-6 pt-2">
+        <div className="grid h-11 w-11 place-items-center rounded-2xl border border-violet-200/30 bg-gradient-to-br from-violet-600 to-blue-700 text-xl font-black shadow-neon">N</div>
+        <div className="sidebar-copy min-w-0"><div className="font-black tracking-[.18em]">NEXOR CHAT</div><div className="text-[10px] tracking-[.25em] text-violet-300/70">REALTIME MESSENGER</div></div>
+      </div>
+      <div className="sidebar-label mb-2 px-2 text-[10px] font-bold tracking-widest text-slate-500">منوی اصلی</div>
+      <nav className="space-y-1">
+        {navItems.map(item => <button key={item.id} onClick={() => { setTab(item.id); if (item.id !== 'inbox') setTarget(null); }}
+          className={'sidebar-item flex w-full items-center gap-3 rounded-xl border px-3 py-3 text-right text-sm transition ' + (tab === item.id ? 'border-violet-400/30 bg-violet-500/15 text-white shadow-neon' : 'border-transparent text-slate-400 hover:bg-white/5 hover:text-white')}>
+          {item.icon}<span className="sidebar-copy">{item.title}</span>
+        </button>)}
+        {isOwner && <button onClick={() => { setTab('owner'); setTarget(null); }}
+          className={'sidebar-item mt-3 flex w-full items-center gap-3 rounded-xl border px-3 py-3 text-right text-sm ' + (tab === 'owner' ? 'border-amber-300/30 bg-amber-400/10 text-amber-100' : 'border-transparent text-amber-200/80 hover:bg-amber-400/10')}>
+          <ShieldCheck size={19} /><span className="sidebar-copy">پنل مدیریت مالک</span>
+        </button>}
+      </nav>
+      <div className="sidebar-label mb-2 mt-7 flex items-center justify-between px-2 text-[10px] font-bold tracking-widest text-slate-500">
+        <span>گفتگوهای اخیر</span><span className="text-violet-300">{dms.length}</span>
+      </div>
+      <div className="scrollbar min-h-0 flex-1 space-y-1 overflow-y-auto">
+        {dms.map(dm => <button key={dm.id} onClick={() => openTarget({
+          id: dm.id, kind: 'dm', peerId: dm.peerId,
+          title: dm.peer?.display_name || '@' + (dm.peer?.username || 'user')
+        }, 'inbox')} className={'sidebar-item flex w-full items-center gap-2 rounded-xl p-2 text-right ' + (target?.id === dm.id ? 'bg-violet-500/15' : 'hover:bg-white/5')}>
+          <Avatar person={dm.peer} size={35} />
+          <span className="sidebar-copy min-w-0 flex-1 truncate text-xs">{dm.peer?.display_name || '@' + dm.peer?.username}</span>
+          {dm.peer?.is_verified && <BadgeCheck size={13} className="text-sky-300" />}
+        </button>)}
+        <div className="sidebar-label mt-5 px-2 text-[10px] font-bold tracking-widest text-slate-500">گروه‌ها</div>
+        {groups.slice(0, 12).map(g => <button key={g.id} onClick={() => openTarget({ id:g.id,kind:'group',title:g.name,isPublic:g.is_public,joined:!!g.membership,role:g.membership?.role },'groups')}
+          className={'sidebar-item flex w-full items-center gap-2 rounded-xl p-2 text-right text-xs ' + (target?.id===g.id?'bg-violet-500/15':'hover:bg-white/5')}>
+          <span className="grid h-8 w-8 place-items-center rounded-xl bg-indigo-500/15 text-indigo-200"><Users size={15}/></span>
+          <span className="sidebar-copy flex-1 truncate">{g.name}</span>
+          {!g.is_public && <Shield size={12} className="text-slate-500"/>}
+        </button>)}
+        <div className="sidebar-label mt-5 px-2 text-[10px] font-bold tracking-widest text-slate-500">کانال‌ها</div>
+        {channels.slice(0, 12).map(c => <button key={c.id} onClick={() => openTarget({ id:c.id,kind:'channel',title:c.name,isPublic:c.is_public,joined:!!c.membership,role:c.membership?.role },'channels')}
+          className={'sidebar-item flex w-full items-center gap-2 rounded-xl p-2 text-right text-xs ' + (target?.id===c.id?'bg-violet-500/15':'hover:bg-white/5')}>
+          <span className="grid h-8 w-8 place-items-center rounded-xl bg-sky-500/15 text-sky-200"><Radio size={15}/></span>
+          <span className="sidebar-copy flex-1 truncate">{c.name}</span>
+          {!c.is_public && <Shield size={12} className="text-slate-500"/>}
+        </button>)}
+      </div>
+      <div className="mt-4 border-t border-white/10 pt-4">
+        <div className="flex items-center gap-2">
+          <Avatar person={profile} size={38}/>
+          <div className="sidebar-copy min-w-0 flex-1">
+            <div className="truncate text-xs font-bold">{profile?.display_name || profile?.username}</div>
+            <div className="mt-1 flex flex-wrap gap-1"><UserBadges person={profile}/>{isOwner && <span className="text-[9px] text-amber-200">OWNER</span>}</div>
+          </div>
+          <button className="rounded-lg p-2 text-slate-400 hover:bg-white/5 hover:text-white" title="خروج" onClick={() => db.auth.signOut()}><LogOut size={17}/></button>
+        </div>
+      </div>
+    </aside>
+
+    <main className="flex min-w-0 flex-col">
+      <header className="flex h-[76px] flex-shrink-0 items-center justify-between border-b border-white/10 bg-[#0a0b18]/75 px-4 sm:px-7">
+        <div className="flex min-w-0 items-center gap-3">
+          <div className="grid h-10 w-10 flex-shrink-0 place-items-center rounded-xl border border-violet-300/20 bg-violet-500/10 text-violet-200">
+            {target?.kind === 'dm' ? <MessageCircle size={19}/> : target?.kind === 'group' ? <Users size={19}/> : target?.kind === 'channel' ? <Radio size={19}/> : <Hash size={19}/>}
+          </div>
+          <div className="min-w-0">
+            <div className="truncate text-sm font-bold">{target?.title || (tab==='owner'?'مدیریت مالک':tab==='discover'?'جستجوی سراسری':tab==='groups'?'گروه‌های NEXOR':tab==='channels'?'کانال‌های NEXOR':tab==='profile'?'پروفایل من':'پیام‌رسان NEXOR')}</div>
+            <div className="mt-1 text-[10px] muted">{target ? (target.kind==='dm'?'گفتگوی خصوصی دونفره':target.kind==='group'?'گفتگوی گروهی':'کانال انتشار محتوا') : 'ارتباط همگام‌شده بین وب و اندروید'}</div>
+          </div>
+        </div>
+        <div className="flex items-center gap-3">
+          <div className="hidden items-center gap-2 rounded-full border border-emerald-400/20 bg-emerald-400/5 px-3 py-2 text-[10px] text-emerald-200 sm:flex"><span className="online-dot"/>{onlineCount} آنلاین</div>
+          {isVip && <span className="badge-vip hidden sm:inline-flex"><Crown size={12}/> عضویت VIP</span>}
+          {target && (target.kind==='group' || target.kind==='channel') && (target.role==='owner'||target.role==='admin') && <button className="btn-soft hidden items-center gap-2 sm:flex" onClick={copyInvite}><Copy size={14}/> لینک دعوت</button>}
+        </div>
+      </header>
+
+      {target ? <section className="flex min-h-0 flex-1 flex-col">
+        <div className="flex flex-shrink-0 items-center justify-between border-b border-white/5 px-4 py-3 sm:px-7">
+          <div className="flex items-center gap-2 text-xs muted">
+            {target.kind==='dm' ? <><span className="online-dot"/><span>پیام خصوصی رمزنگاری‌شده در سطح دسترسی</span></> : target.kind==='group' ? <><Users size={14}/><span>{target.isPublic?'گروه عمومی':'گروه خصوصی'}</span></> : <><Radio size={14}/><span>{target.isPublic?'کانال عمومی':'کانال خصوصی'}</span></>}
+          </div>
+          {target.kind!=='dm' && !target.joined && <button className="btn-primary text-xs" onClick={() => target.isPublic && joinSpace(target.kind as 'group'|'channel',target.id)}>عضویت در فضا</button>}
+          {target.kind!=='dm' && target.joined && <button className="btn-soft flex items-center gap-2 text-xs" onClick={copyInvite}><Copy size={13}/> دعوت</button>}
+        </div>
+        <div className="scrollbar flex-1 space-y-4 overflow-y-auto px-4 py-5 sm:px-7">
+          {targetMessages.length===0 && <div className="grid h-full min-h-48 place-items-center text-center"><div><div className="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-violet-500/10 text-violet-200"><MessageCircle size={25}/></div><div className="mt-3 text-sm font-bold">هنوز پیامی وجود ندارد</div><div className="mt-1 text-xs muted">اولین پیام این گفتگو را ارسال کن.</div></div></div>}
+          {targetMessages.map(message => {
+            const mine = message.sender_id===session.user.id;
+            const author = message.profile;
+            return <div key={message.id} className={'flex items-start gap-2.5 ' + (mine?'justify-start':'justify-start')}>
+              <Avatar person={author} size={35}/>
+              <div className={'message-bubble ' + (mine?'message-mine':'') + (activeVip(author?.vip_until)?' message-vip':'')}>
+                <div className="flex flex-wrap items-center gap-2">
+                  <b className="text-xs">{author?.display_name || '@'+(author?.username||'کاربر')}</b>
+                  <UserBadges person={author}/>
+                  <time className="text-[9px] muted">{timeLabel(message.created_at)}</time>
+                  {mine && <span className="text-[9px] text-violet-300"><CheckCheck size={12}/></span>}
+                </div>
+                {message.body && <p className="mt-2 whitespace-pre-wrap text-xs leading-7 text-slate-100">{message.body}</p>}
+                {message.attachment_path && <MediaAttachment path={message.attachment_path} type={message.attachment_type}/>}
+                <div className="mt-2 flex items-center gap-3 text-[9px] text-slate-500">
+                  {message.edited_at && <span>ویرایش‌شده</span>}
+                  {mine && <button onClick={()=>deleteOwnMessage(message)} className="hover:text-rose-300">حذف پیام</button>}
+                  {!mine && <button onClick={()=>reportMessage(message)} className="hover:text-amber-200">گزارش</button>}
+                </div>
+              </div>
+            </div>;
+          })}
+          <div ref={messageEnd}/>
+        </div>
+        <div className="border-t border-white/10 bg-[#0d0f1e]/85 p-3 sm:px-7 sm:py-4">
+          {!target.joined && target.kind!=='dm' ? <div className="rounded-xl border border-amber-300/15 bg-amber-300/5 p-3 text-center text-xs text-amber-100/80">برای ارسال پیام ابتدا عضو این فضا شو.</div> :
+          !isChannelWriter ? <div className="rounded-xl border border-sky-300/15 bg-sky-300/5 p-3 text-center text-xs text-sky-100/80">فقط مالک یا مدیر کانال می‌تواند پست منتشر کند.</div> :
+          <div className="flex items-end gap-2 rounded-2xl border border-violet-300/15 bg-[#151528] p-2">
+            <label className="grid h-10 w-10 flex-shrink-0 cursor-pointer place-items-center rounded-xl text-slate-400 hover:bg-white/5 hover:text-violet-200" title="افزودن تصویر یا فایل">
+              <ImageIcon size={18}/><input id="attachment-input" type="file" className="hidden" accept="image/*,video/mp4,audio/mpeg,audio/mp4,application/pdf" onChange={e=>setFile(e.target.files?.[0]||null)}/>
+            </label>
+            <div className="min-w-0 flex-1">
+              {file && <div className="mb-1 flex items-center gap-2 text-[10px] text-violet-200">{file.name}<button onClick={()=>setFile(null)}><X size={12}/></button></div>}
+              <textarea rows={1} className="max-h-28 min-h-10 w-full resize-y bg-transparent px-2 py-2 text-xs text-white outline-none placeholder:text-slate-600" value={compose} onChange={e=>setCompose(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();sendMessage();}}} placeholder="پیام خود را بنویس…"/>
+            </div>
+            <button className="btn-primary grid h-10 w-11 flex-shrink-0 place-items-center p-0" onClick={sendMessage} disabled={sending||(!compose.trim()&&!file)}><Send size={17}/></button>
+          </div>}
+          <div className="mt-2 text-center text-[9px] muted">پیام‌ها در Supabase ذخیره و از طریق Realtime همگام می‌شوند.</div>
+        </div>
+      </section> : <section className="scrollbar flex-1 overflow-y-auto p-4 sm:p-7">
+        {tab==='inbox' && <div className="mx-auto flex min-h-full max-w-3xl flex-col items-center justify-center text-center">
+          <div className="grid h-24 w-24 place-items-center rounded-[30px] border border-violet-300/20 bg-gradient-to-br from-violet-500/20 to-blue-500/10 text-violet-200 shadow-neon"><MessageCircle size={42}/></div>
+          <h2 className="mt-6 text-2xl font-black">به NEXOR CHAT خوش آمدی</h2>
+          <p className="mt-3 max-w-lg text-sm leading-8 muted">یک گفتگوی خصوصی را از جستجو شروع کن، یا وارد یکی از گروه‌ها و کانال‌ها شو. پیام‌های وب و اپ اندروید از یک دیتابیس مشترک استفاده می‌کنند.</p>
+          <button className="btn-primary mt-6 flex items-center gap-2" onClick={()=>setTab('discover')}><Search size={16}/> پیدا کردن کاربران</button>
+          <div className="mt-10 grid w-full grid-cols-2 gap-3 sm:grid-cols-4">
+            {[['گفتگوها',dms.length],['گروه‌ها',groups.length],['کانال‌ها',channels.length],['آنلاین',onlineCount]].map(x=><div key={x[0]} className="glass rounded-2xl p-4"><div className="text-2xl font-black text-violet-200">{x[1]}</div><div className="mt-1 text-[10px] muted">{x[0]}</div></div>)}
+          </div>
+        </div>}
+
+        {tab==='discover' && <div className="mx-auto max-w-4xl">
+          <div className="glass rounded-2xl p-4 sm:p-5">
+            <h2 className="text-lg font-bold">جستجوی سراسری</h2>
+            <p className="mt-1 text-xs muted">کاربران، گروه‌های عمومی و کانال‌های عمومی را پیدا کن.</p>
+            <div className="mt-4 flex gap-2"><input className="input" value={searchText} onChange={e=>setSearchText(e.target.value)} onKeyDown={e=>e.key==='Enter'&&doSearch()} placeholder="نام کاربری یا نام نمایشی…"/><button className="btn-primary" onClick={doSearch} disabled={searching}><Search size={17}/></button></div>
+          </div>
+          <div className="mt-7">
+            <h3 className="mb-3 text-sm font-bold">کاربران</h3>
+            <div className="grid gap-2 sm:grid-cols-2">
+              {searchUsers.map(person=><div key={person.id} className="panel-row flex items-center gap-3 p-3"><Avatar person={person}/><div className="min-w-0 flex-1"><div className="truncate text-xs font-bold">{person.display_name||person.username}</div><div className="mt-1 text-[10px] muted">@{person.username}</div><UserBadges person={person}/></div><button className="btn-soft text-[10px]" onClick={()=>openDm(person)}>پیام</button></div>)}
+            </div>
+          </div>
+          <div className="mt-7 grid gap-7 md:grid-cols-2">
+            <div><h3 className="mb-3 text-sm font-bold">گروه‌های عمومی</h3>{searchGroups.map(g=><div key={g.id} className="panel-row mb-2 flex items-center gap-2 p-3"><Users size={17} className="text-violet-300"/><div className="min-w-0 flex-1"><div className="truncate text-xs font-bold">{g.name}</div><div className="truncate text-[10px] muted">{g.description}</div></div><button className="btn-soft text-[10px]" onClick={()=>joinSpace('group',g.id)}>عضویت</button></div>)}</div>
+            <div><h3 className="mb-3 text-sm font-bold">کانال‌های عمومی</h3>{searchChannels.map(c=><div key={c.id} className="panel-row mb-2 flex items-center gap-2 p-3"><Radio size={17} className="text-sky-300"/><div className="min-w-0 flex-1"><div className="truncate text-xs font-bold">{c.name}</div><div className="truncate text-[10px] muted">{c.description}</div></div><button className="btn-soft text-[10px]" onClick={()=>joinSpace('channel',c.id)}>اشتراک</button></div>)}</div>
+          </div>
+        </div>}
+
+        {tab==='groups' && <div className="mx-auto max-w-4xl">
+          <div className="mb-5 flex items-center justify-between"><div><h2 className="text-lg font-bold">گروه‌های گفتگو</h2><p className="mt-1 text-xs muted">گروه خصوصی یا عمومی بساز و اعضا را دعوت کن.</p></div><button className="btn-primary flex items-center gap-2 text-xs" onClick={()=>createSpace('group')}><Plus size={15}/> ساخت گروه</button></div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            {groups.map(g=><div key={g.id} className="glass rounded-2xl p-4"><div className="flex items-start gap-3"><div className="grid h-11 w-11 place-items-center rounded-2xl bg-violet-500/15 text-violet-200"><Users size={20}/></div><div className="min-w-0 flex-1"><div className="truncate text-sm font-bold">{g.name}</div><div className="mt-1 text-[10px] muted">{g.is_public?'عمومی':'خصوصی'} · {g.membership?.role||'غیرعضو'}</div></div>{!g.is_public&&<Shield size={15} className="text-slate-500"/>}</div><p className="mt-3 min-h-10 text-xs leading-6 muted">{g.description||'بدون توضیحات'}</p><div className="mt-3 flex gap-2">{g.membership?<button className="btn-primary flex-1 text-xs" onClick={()=>openTarget({id:g.id,kind:'group',title:g.name,isPublic:g.is_public,joined:true,role:g.membership.role},'groups')}>باز کردن گفتگو</button>:g.is_public?<button className="btn-soft flex-1 text-xs" onClick={()=>joinSpace('group',g.id)}>عضویت</button>:<span className="flex-1 text-center text-[10px] muted">نیازمند لینک دعوت</span>}</div></div>)}
+          </div>
+        </div>}
+
+        {tab==='channels' && <div className="mx-auto max-w-4xl">
+          <div className="mb-5 flex items-center justify-between"><div><h2 className="text-lg font-bold">کانال‌ها</h2><p className="mt-1 text-xs muted">کانال بساز و برای اعضا پست منتشر کن.</p></div><button className="btn-primary flex items-center gap-2 text-xs" onClick={()=>createSpace('channel')}><Plus size={15}/> ساخت کانال</button></div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            {channels.map(c=><div key={c.id} className="glass rounded-2xl p-4"><div className="flex items-start gap-3"><div className="grid h-11 w-11 place-items-center rounded-2xl bg-sky-500/15 text-sky-200"><Radio size={20}/></div><div className="min-w-0 flex-1"><div className="truncate text-sm font-bold">{c.name}</div><div className="mt-1 text-[10px] muted">{c.is_public?'عمومی':'خصوصی'} · {c.membership?.role||'غیرمشترک'}</div></div>{!c.is_public&&<Shield size={15} className="text-slate-500"/>}</div><p className="mt-3 min-h-10 text-xs leading-6 muted">{c.description||'بدون توضیحات'}</p><div className="mt-3 flex gap-2">{c.membership?<button className="btn-primary flex-1 text-xs" onClick={()=>openTarget({id:c.id,kind:'channel',title:c.name,isPublic:c.is_public,joined:true,role:c.membership.role},'channels')}>مشاهده کانال</button>:c.is_public?<button className="btn-soft flex-1 text-xs" onClick={()=>joinSpace('channel',c.id)}>اشتراک</button>:<span className="flex-1 text-center text-[10px] muted">نیازمند دعوت</span>}</div></div>)}
+          </div>
+        </div>}
+
+        {tab==='profile' && <div className="mx-auto max-w-2xl">
+          <div className="glass rounded-3xl p-5 sm:p-7">
+            <div className="flex items-center gap-4"><Avatar person={profile} size={68}/><div><h2 className="text-lg font-bold">{profile?.display_name||profile?.username}</h2><div className="mt-1 text-xs muted">@{profile?.username}</div><div className="mt-2 flex gap-1"><UserBadges person={profile}/></div></div></div>
+            <div className="mt-6 grid gap-3">
+              <label className="text-xs muted">نام نمایشی</label><input className="input" value={displayName} onChange={e=>setDisplayName(e.target.value)} maxLength={60}/>
+              <label className="text-xs muted">نام کاربری (۳ تا ۲۴ کاراکتر)</label><input className="input text-left" dir="ltr" value={newUsername} onChange={e=>setNewUsername(e.target.value)} maxLength={24}/>
+              <label className="text-xs muted">بیوگرافی</label><textarea className="input min-h-24 resize-y" value={bio} onChange={e=>setBio(e.target.value)} maxLength={250}/>
+              <label className="text-xs muted">عکس پروفایل</label><input className="input text-xs" type="file" accept="image/*" onChange={e=>setAvatarFile(e.target.files?.[0]||null)}/>
+              <div className="flex flex-wrap gap-2"><button className="btn-primary" onClick={saveProfile}>ذخیره تغییرات</button><button className="btn-soft flex items-center gap-2" onClick={copyProfileLink}><Copy size={14}/> کپی لینک پروفایل</button></div>
+            </div>
+          </div>
+        </div>}
+
+        {tab==='owner' && <div className="mx-auto max-w-5xl">
+          {!isOwner ? <div className="glass rounded-2xl p-8 text-center"><Shield size={30} className="mx-auto text-rose-300"/><h2 className="mt-3 font-bold">دسترسی غیرمجاز</h2></div> : <>
+            <div className="mb-5 flex items-center gap-3"><ShieldCheck className="text-amber-200"/><div><h2 className="text-lg font-bold">پنل مدیریت مالک</h2><p className="text-xs muted">عملیات مدیریتی با توابع امن و RLS در دیتابیس کنترل می‌شوند.</p></div></div>
+            <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
+              {Object.entries({users:'کاربران',groups:'گروه‌ها',channels:'کانال‌ها',dms:'گفتگوهای خصوصی'}).map(([key,title])=><div key={key} className="glass rounded-2xl p-4"><div className="text-2xl font-black text-violet-200">{adminStats[key]||0}</div><div className="mt-1 text-[10px] muted">{title}</div></div>)}
+            </div>
+            <div className="glass rounded-2xl p-4">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-3"><h3 className="font-bold">مدیریت کاربران</h3><input className="input max-w-xs" value={adminQuery} onChange={e=>setAdminQuery(e.target.value)} placeholder="جستجوی کاربر…"/></div>
+              <div className="space-y-2">
+                {matchingUsers.map(p=><div key={p.id} className="panel-row flex flex-wrap items-center gap-3 p-3">
+                  <Avatar person={p} size={38}/><div className="min-w-0 flex-1"><div className="truncate text-xs font-bold">{p.display_name||p.username} <span className="muted">@{p.username}</span></div><div className="mt-1 flex flex-wrap gap-1"><UserBadges person={p}/>{p.is_banned&&<span className="rounded-md bg-rose-500/10 px-2 py-0.5 text-[9px] text-rose-300">مسدود</span>}</div></div>
+                  <div className="flex flex-wrap gap-1">
+                    <button className="btn-soft flex items-center gap-1 text-[10px]" onClick={()=>ownerAction('owner_set_verified',{p_user_id:p.id,p_verified:!p.is_verified,p_note:'Owner panel'},p.is_verified?'تیک آبی برداشته شد.':'تیک آبی فعال شد.')}><BadgeCheck size={13}/>{p.is_verified?'لغو تیک':'تیک آبی'}</button>
+                    <button className="btn-soft flex items-center gap-1 text-[10px]" onClick={()=>ownerAction('owner_set_vip',{p_user_id:p.id,p_days:30},'VIP به مدت ۳۰ روز ثبت شد.')}><Crown size={13}/>VIP</button>
+                    <button className="btn-danger flex items-center gap-1 text-[10px]" onClick={()=>ownerAction('owner_set_ban',{p_user_id:p.id,p_banned:!p.is_banned,p_reason:'Owner moderation',p_days:null},p.is_banned?'مسدودیت برداشته شد.':'حساب مسدود شد.')}><Ban size={13}/>{p.is_banned?'رفع مسدودیت':'مسدودسازی'}</button>
+                  </div>
+                </div>)}
+              </div>
+            </div>
+            <div className="mt-6 grid gap-4 lg:grid-cols-2">
+              <div className="glass rounded-2xl p-4"><h3 className="mb-3 font-bold">گزارش‌های دریافتی</h3>{reports.length===0?<p className="text-xs muted">گزارش بازی وجود ندارد.</p>:reports.map(r=><div key={r.id} className="panel-row mb-2 p-3"><div className="text-xs font-bold">{r.target_type} · {r.reason}</div><div className="mt-1 text-[10px] muted">{shortDate(r.created_at)} · {r.status}</div><div className="mt-2 flex gap-2"><button className="btn-soft text-[10px]" onClick={()=>reviewReport(r.id,'resolved')}>رسیدگی شد</button><button className="btn-soft text-[10px]" onClick={()=>reviewReport(r.id,'rejected')}>رد گزارش</button></div></div>)}</div>
+              <div className="glass rounded-2xl p-4"><h3 className="mb-3 font-bold">تاریخچه اقدامات مالک</h3><div className="scrollbar max-h-80 space-y-2 overflow-y-auto">{auditLogs.map(log=><div key={log.id} className="panel-row p-3"><div className="text-xs font-bold">{log.action}</div><div className="mt-1 text-[10px] muted">{log.target_type||'—'} · {shortDate(log.created_at)}</div></div>)}</div></div>
+            </div>
+          </>}
+        </div>}
+      </section>}
+    </main>
+    {notice && <button className="fixed bottom-4 left-4 z-50 max-w-[min(600px,90vw)] rounded-xl border border-violet-300/30 bg-[#211c3e] px-4 py-3 text-right text-xs leading-6 shadow-2xl" onClick={()=>setNotice('')}>{notice}</button>}
+  </div>;
+}
