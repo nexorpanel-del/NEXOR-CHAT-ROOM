@@ -898,7 +898,7 @@ export default function App() {
   });
   const mobileNavigate = (next: Tab) => {
     setTab(next);
-    if (next !== 'inbox') setTarget(null);
+    setTarget(null);
     if (next === 'inbox') setInboxFilter('all');
   };
 
