@@ -99,7 +99,7 @@ const hasPremiumEmoji = (value?: string | null) => !!value && CUSTOM_EMOJIS.some
 function PremiumEmoji({ emoji, size = 32 }: { emoji: typeof CUSTOM_EMOJIS[number]; size?: number }) {
   const x = emoji.col * 25;
   const y = emoji.row * (100 / 3);
-  const asset = import.meta.env.BASE_URL + 'assets/nexor-premium-emojis.webp';
+  const asset = import.meta.env.BASE_URL + 'assets/nexor-premium-emojis.svg';
   return <span role="img" aria-label={emoji.name} title={emoji.name} className="inline-block align-middle mx-0.5" style={{width:size,height:size,backgroundImage:'url('+asset+')',backgroundSize:'500% 400%',backgroundPosition:x+'% '+y+'%',backgroundRepeat:'no-repeat',verticalAlign:'-0.32em'}} />;
 }
 function MessageRichText({ text }: { text: string }) {
