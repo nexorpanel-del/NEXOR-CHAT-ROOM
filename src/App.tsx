@@ -1738,6 +1738,9 @@ export default function App() {
 
         {tab === 'profile' && (
           <div className="mx-auto max-w-2xl">
+            {isOwner && <button className="mb-4 flex w-full items-center gap-3 rounded-2xl border border-amber-300/25 bg-amber-400/10 p-4 text-right text-amber-100 transition hover:bg-amber-400/15" onClick={() => mobileNavigate('owner')}>
+              <ShieldCheck size={22}/><span className="flex-1"><strong className="block text-sm">ورود به پنل مدیریت</strong><span className="mt-1 block text-[10px] text-amber-100/65">مدیریت کاربران، تیک آبی، VIP و پیام‌های سایت</span></span><span className="text-xs">←</span>
+            </button>}
             <div className="glass rounded-3xl p-5 sm:p-7">
               <div className="flex items-center gap-4">
                 <Avatar person={profile} size={68} />
@@ -1790,14 +1793,14 @@ export default function App() {
                   <Avatar person={p} size={38}/><div className="min-w-0 flex-1"><div className="truncate text-xs font-bold">{p.display_name||p.username} <span className="muted">@{p.username}</span></div><div className="mt-1 flex flex-wrap gap-1"><UserBadges person={p}/>{p.is_banned&&<span className="rounded-md bg-rose-500/10 px-2 py-0.5 text-[9px] text-rose-300">مسدود</span>}</div></div>
                   <div className="flex flex-wrap gap-1">
                     <button className="btn-soft flex items-center gap-1 text-[10px]" onClick={()=>ownerAction('owner_set_verified',{p_user_id:p.id,p_verified:!p.is_verified,p_note:'Owner panel'},p.is_verified?'تیک آبی برداشته شد.':'تیک آبی فعال شد.')}><BadgeCheck size={13}/>{p.is_verified?'لغو تیک':'تیک آبی'}</button>
-                    <button className="btn-soft flex items-center gap-1 text-[10px]" onClick={()=>ownerAction('owner_set_vip',{p_user_id:p.id,p_days:30},'VIP به مدت ۳۰ روز ثبت شد.')}><Crown size={13}/>VIP</button>
+                    <button className="btn-soft flex items-center gap-1 text-[10px]" onClick={()=>{const days=window.prompt('مدت VIP به روز را وارد کن:','30');if(days===null)return;const parsed=Number(days);if(!Number.isInteger(parsed)||parsed<1||parsed>3650){setToast('مدت VIP باید عددی بین ۱ تا ۳۶۵۰ روز باشد.');return;}ownerAction('owner_set_vip',{p_user_id:p.id,p_days:parsed},'VIP به مدت '+parsed+' روز ثبت شد.');}}><Crown size={13}/>VIP</button>
                     <button className="btn-danger flex items-center gap-1 text-[10px]" onClick={()=>ownerAction('owner_set_ban',{p_user_id:p.id,p_banned:!p.is_banned,p_reason:'Owner moderation',p_days:null},p.is_banned?'مسدودیت برداشته شد.':'حساب مسدود شد.')}><Ban size={13}/>{p.is_banned?'رفع مسدودیت':'مسدودسازی'}</button>
                   </div>
                 </div>)}
               </div>
             </div>
             <div className="mt-6 glass rounded-2xl p-4">
-              <div className="mb-3 flex flex-wrap items-center justify-between gap-3"><h3 className="font-bold">اطلاعیه‌های سایت</h3><button className="btn-primary text-xs" onClick={publishAnnouncement}>انتشار اطلاعیه</button></div>
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-3"><div><h3 className="font-bold">پیام و اطلاعیه‌های سایت</h3><p className="mt-1 text-[10px] muted">پیام منتشرشده در صفحه اصلی کاربران نمایش داده می‌شود.</p></div><button className="btn-primary text-xs" onClick={publishAnnouncement}>ارسال پیام به سایت</button></div>
               <div className="space-y-2">{adminAnnouncements.map(a=><div key={a.id} className="panel-row flex flex-wrap items-center justify-between gap-2 p-3"><div><div className="text-xs font-bold">{a.title}</div><div className="text-[10px] muted">{a.is_published?'منتشرشده':'پیش‌نویس'} · {shortDate(a.created_at)}</div></div><button className="btn-danger text-[10px]" onClick={()=>ownerAction('owner_delete_announcement',{p_id:a.id},'اطلاعیه حذف شد.')}>حذف</button></div>)}</div>
             </div>
             <div className="mt-6 grid gap-4 lg:grid-cols-2">
@@ -1825,7 +1828,8 @@ export default function App() {
       <button className={tab === 'inbox' ? 'active' : ''} onClick={() => mobileNavigate('inbox')}><MessageCircle size={23}/><span>گفتگوها</span></button>
       <button className={tab === 'discover' ? 'active' : ''} onClick={() => mobileNavigate('discover')}><UserRound size={23}/><span>مخاطبین</span></button>
       <button className={tab === 'groups' ? 'active' : ''} onClick={() => mobileNavigate('groups')}><Users size={23}/><span>گروه‌ها</span></button>
-      <button className={tab === 'profile' || tab === 'owner' ? 'active' : ''} onClick={() => mobileNavigate('profile')}><Settings size={23}/><span>تنظیمات</span></button>
+      <button className={tab === 'profile' ? 'active' : ''} onClick={() => mobileNavigate('profile')}><Settings size={23}/><span>تنظیمات</span></button>
+      {isOwner && <button className={tab === 'owner' ? 'active' : ''} onClick={() => mobileNavigate('owner')}><ShieldCheck size={23}/><span>مدیریت</span></button>}
     </nav>
     <button className="tg-compose-fab" aria-label="گفتگوی جدید" onClick={() => mobileNavigate('discover')}><Plus size={27}/></button>
     {publicProfile && <div className="fixed inset-0 z-[60] grid place-items-center bg-black/70 p-4" onClick={()=>setPublicProfile(null)}>
