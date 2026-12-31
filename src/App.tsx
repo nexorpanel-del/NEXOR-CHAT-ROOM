@@ -397,8 +397,9 @@ export default function App() {
       ? new Set(existing.map((message: ChatMessage) => message.id))
       : (messageSeenIdsRef.current[key] || new Set<string>());
     const newRows = rows.filter((message: any) => !knownIds.has(message.id));
-    const senderIds = Array.from(new Set(rows.map((message: any) => message.sender_id).filter(Boolean)))
-      .filter((id: string) => !profileCache.current[id]);
+    const senderIds: string[] = Array.from(new Set<string>(
+      rows.map((message: any) => String(message.sender_id || '')).filter((id: string) => id.length > 0)
+    )).filter((id: string) => !profileCache.current[id]);
     const attachmentPaths = Array.from(new Set(newRows.map((message: any) => message.attachment_path).filter(Boolean)));
     const [peopleResult, signedResult] = await Promise.all([
       senderIds.length
