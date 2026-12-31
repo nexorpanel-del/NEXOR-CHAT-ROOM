@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Session } from '@supabase/supabase-js';
 import {
   BadgeCheck, Ban, Bell, Check, CheckCheck, ChevronLeft, Copy, Crown, Hash, Image as ImageIcon,
-  LogOut, MessageCircle, Plus, Radio, Search, Send, Settings, Shield, ShieldCheck, Users, X
+  LogOut, MessageCircle, MoreVertical, Plus, Radio, Search, Send, Settings, Shield, ShieldCheck, UserRound, Users, X
 } from 'lucide-react';
 import { supabase } from './lib/supabase';
 
@@ -41,6 +41,10 @@ type ChatMessage = {
   attachment_url?: string | null;
   readByPeer?: boolean;
   profile?: Person | null;
+};
+type InboxEntry = {
+  key: string; kind: Kind; title: string; preview: string;
+  timestamp?: string | null; unread: number; person?: Person | null; target: Target;
 };
 
 const db: any = supabase;
@@ -89,6 +93,7 @@ export default function App() {
   const [isOwner, setIsOwner] = useState(false);
   const [tab, setTab] = useState<Tab>('inbox');
   const [target, setTarget] = useState<Target | null>(null);
+  const [inboxFilter, setInboxFilter] = useState<'all' | 'dm' | 'group' | 'channel'>('all');
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [dms, setDms] = useState<any[]>([]);
   const [groups, setGroups] = useState<any[]>([]);
@@ -864,8 +869,40 @@ export default function App() {
     { id: 'channels', title: 'کانال‌ها', icon: <Radio size={19} /> },
     { id: 'profile', title: 'پروفایل', icon: <Settings size={19} /> }
   ];
+  const inboxEntries = useMemo<InboxEntry[]>(() => {
+    const entries: InboxEntry[] = [];
+    dms.forEach((dm: any) => entries.push({
+      key: 'dm-' + dm.id, kind: 'dm', title: dm.peer?.display_name || '@' + (dm.peer?.username || 'کاربر'),
+      preview: dm.unread > 0 ? 'پیام جدید داری' : 'گفتگوی خصوصی', timestamp: dm.updated_at,
+      unread: Number(dm.unread || 0), person: dm.peer || null,
+      target: { id: dm.id, kind: 'dm', peerId: dm.peerId, title: dm.peer?.display_name || '@' + (dm.peer?.username || 'کاربر') }
+    }));
+    groups.forEach((g: any) => entries.push({
+      key: 'group-' + g.id, kind: 'group', title: g.name,
+      preview: g.description || (g.membership ? 'گروه گفتگوی NEXOR' : 'گروه عمومی'),
+      timestamp: g.created_at, unread: 0,
+      target: { id: g.id, kind: 'group', title: g.name, isPublic: g.is_public, joined: !!g.membership, role: g.membership?.role }
+    }));
+    channels.forEach((c: any) => entries.push({
+      key: 'channel-' + c.id, kind: 'channel', title: c.name,
+      preview: c.description || (c.membership ? 'کانال اطلاع‌رسانی' : 'کانال عمومی'),
+      timestamp: c.created_at, unread: 0,
+      target: { id: c.id, kind: 'channel', title: c.name, isPublic: c.is_public, joined: !!c.membership, role: c.membership?.role }
+    }));
+    return entries.filter(item => inboxFilter === 'all' || item.kind === inboxFilter)
+      .sort((a, b) => new Date(b.timestamp || 0).getTime() - new Date(a.timestamp || 0).getTime());
+  }, [dms, groups, channels, inboxFilter]);
+  const filteredInboxEntries = inboxEntries.filter(item => {
+    const q = searchText.trim().toLowerCase();
+    return !q || (item.title + ' ' + item.preview).toLowerCase().includes(q);
+  });
+  const mobileNavigate = (next: Tab) => {
+    setTab(next);
+    if (next !== 'inbox') setTarget(null);
+    if (next === 'inbox') setInboxFilter('all');
+  };
 
-  return <div className="app-grid grid min-h-screen grid-cols-[280px_minmax(0,1fr)]">
+  return <div className="telegram-app-shell app-grid grid min-h-screen grid-cols-[280px_minmax(0,1fr)]">
     <aside className="glass sticky top-0 flex h-screen min-h-0 flex-col border-y-0 border-r-0 p-4">
       <div className="flex items-center gap-3 px-1 pb-6 pt-2">
         <div className="grid h-11 w-11 place-items-center rounded-2xl border border-violet-200/30 bg-gradient-to-br from-violet-600 to-blue-700 text-xl font-black shadow-neon">N</div>
@@ -923,7 +960,28 @@ export default function App() {
     </aside>
 
     <main className="flex min-w-0 flex-col">
-      <header className="flex h-[76px] flex-shrink-0 items-center justify-between border-b border-white/10 bg-[#0a0b18]/75 px-4 sm:px-7">
+      {!target && tab === 'inbox' && <div className="tg-mobile-header">
+        <div className="tg-brand-row" dir="ltr">
+          <div className="tg-brand-mark">N</div><div className="tg-brand-word">NEXOR</div>
+          <span className="tg-online"><i/> {onlineCount} آنلاین</span>
+          <button className="tg-more" aria-label="بیشتر" onClick={() => isOwner ? (setTab('owner'), setTarget(null)) : setTab('profile')}><MoreVertical size={22}/></button>
+        </div>
+        <label className="tg-searchbar" dir="rtl"><Search size={19}/>
+          <input value={searchText} onChange={e => setSearchText(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') { setTab('discover'); doSearch(); } }} placeholder="جستجوی گفتگوها و کاربران"/>
+          {searchText && <button type="button" onClick={() => setSearchText('')} aria-label="پاک کردن"><X size={16}/></button>}
+        </label>
+        <div className="tg-filter-strip" dir="rtl">
+          <button className={inboxFilter === 'all' ? 'active' : ''} onClick={() => setInboxFilter('all')}>همه گفتگوها <b>{dms.length + groups.length + channels.length}</b></button>
+          <button className={inboxFilter === 'dm' ? 'active' : ''} onClick={() => setInboxFilter('dm')}>خصوصی <b>{dms.length}</b></button>
+          <button className={inboxFilter === 'group' ? 'active' : ''} onClick={() => setInboxFilter('group')}>گروه‌ها <b>{groups.length}</b></button>
+          <button className={inboxFilter === 'channel' ? 'active' : ''} onClick={() => setInboxFilter('channel')}>کانال‌ها <b>{channels.length}</b></button>
+        </div>
+        {announcements.length > 0 && <div className="tg-announcement" dir="rtl">
+          <div className="tg-announcement-icon"><Bell size={18}/></div>
+          <div className="tg-announcement-copy"><strong>{announcements[0].title}</strong><span>{announcements[0].body}</span></div>
+        </div>}
+      </div>}
+      <header className={'tg-standard-header flex h-[76px] flex-shrink-0 items-center justify-between border-b border-white/10 bg-[#0a0b18]/75 px-4 sm:px-7' + (!target && tab === 'inbox' ? ' tg-home-standard-header' : '')}>
         <div className="flex min-w-0 items-center gap-3">
           <div className="grid h-10 w-10 flex-shrink-0 place-items-center rounded-xl border border-violet-300/20 bg-violet-500/10 text-violet-200">
             {target?.kind === 'dm' ? <MessageCircle size={19}/> : target?.kind === 'group' ? <Users size={19}/> : target?.kind === 'channel' ? <Radio size={19}/> : <Hash size={19}/>}
@@ -1008,18 +1066,24 @@ export default function App() {
           <div className="mt-2 text-center text-[9px] muted">پیام‌های گفتگو به‌صورت پیوسته همگام‌سازی می‌شوند.</div>
         </div>
       </section> : <section className="scrollbar flex-1 overflow-y-auto p-4 sm:p-7">
-        {tab==='inbox' && <div className="mx-auto flex min-h-full max-w-3xl flex-col items-center justify-center text-center">
-          <div className="grid h-24 w-24 place-items-center rounded-[30px] border border-violet-300/20 bg-gradient-to-br from-violet-500/20 to-blue-500/10 text-violet-200 shadow-neon"><MessageCircle size={42}/></div>
-          <h2 className="mt-6 text-2xl font-black">فضای ارتباطی NEXOR</h2>
-          {announcements.length>0 && <div className="mt-5 w-full space-y-2 text-right">
-            {announcements.map(a=><div key={a.id} className="glass rounded-xl border border-sky-300/20 p-3"><div className="flex items-center gap-2 text-xs font-bold text-sky-100"><Bell size={14}/>{a.title}</div><p className="mt-1 whitespace-pre-wrap text-xs leading-6 text-slate-300">{a.body}</p></div>)}
-          </div>}
-          <p className="mt-3 max-w-lg text-sm leading-8 muted">گفت‌وگوی تازه‌ای را آغاز کن، به گروه‌های موردعلاقه بپیوند یا کانال خودت را بساز. همه ابزارهای ارتباطی در یک فضای یکپارچه در دسترس تو هستند.</p>
-          <button className="btn-primary mt-6 flex items-center gap-2" onClick={()=>setTab('discover')}><Search size={16}/> پیدا کردن کاربران</button>
-          <div className="mt-10 grid w-full grid-cols-2 gap-3 sm:grid-cols-4">
-            {[['گفتگوها',dms.length],['گروه‌ها',groups.length],['کانال‌ها',channels.length],['آنلاین',onlineCount]].map(x=><div key={x[0]} className="glass rounded-2xl p-4"><div className="text-2xl font-black text-violet-200">{x[1]}</div><div className="mt-1 text-[10px] muted">{x[0]}</div></div>)}
+        {tab==='inbox' && <>
+          <div className="tg-desktop-inbox mx-auto flex min-h-full max-w-3xl flex-col items-center justify-center text-center">
+            <div className="grid h-24 w-24 place-items-center rounded-[30px] border border-violet-300/20 bg-gradient-to-br from-violet-500/20 to-blue-500/10 text-violet-200 shadow-neon"><MessageCircle size={42}/></div>
+            <h2 className="mt-6 text-2xl font-black">فضای ارتباطی NEXOR</h2>
+            {announcements.length>0 && <div className="mt-5 w-full space-y-2 text-right">{announcements.map(a=><div key={a.id} className="glass rounded-xl border border-sky-300/20 p-3"><div className="flex items-center gap-2 text-xs font-bold text-sky-100"><Bell size={14}/>{a.title}</div><p className="mt-1 whitespace-pre-wrap text-xs leading-6 text-slate-300">{a.body}</p></div>)}</div>}
+            <p className="mt-3 max-w-lg text-sm leading-8 muted">گفت‌وگوی تازه‌ای را آغاز کن، به گروه‌های موردعلاقه بپیوند یا کانال خودت را بساز. همه ابزارهای ارتباطی در یک فضای یکپارچه در دسترس تو هستند.</p>
+            <button className="btn-primary mt-6 flex items-center gap-2" onClick={()=>setTab('discover')}><Search size={16}/> پیدا کردن کاربران</button>
+            <div className="mt-10 grid w-full grid-cols-2 gap-3 sm:grid-cols-4">{[['گفتگوها',dms.length],['گروه‌ها',groups.length],['کانال‌ها',channels.length],['آنلاین',onlineCount]].map(x=><div key={x[0]} className="glass rounded-2xl p-4"><div className="text-2xl font-black text-violet-200">{x[1]}</div><div className="mt-1 text-[10px] muted">{x[0]}</div></div>)}</div>
           </div>
-        </div>}
+          <div className="tg-mobile-chat-list" dir="rtl">
+            {filteredInboxEntries.length === 0 ? <div className="tg-empty-list"><MessageCircle size={34}/><strong>{searchText ? 'نتیجه‌ای پیدا نشد' : 'هنوز گفتگویی نداری'}</strong><span>{searchText ? 'عبارت دیگری را جستجو کن.' : 'از دکمهٔ + برای پیدا کردن کاربران و شروع گفتگو استفاده کن.'}</span></div> : filteredInboxEntries.map(entry => <button key={entry.key} className="tg-chat-row" onClick={() => openTarget(entry.target, entry.kind === 'dm' ? 'inbox' : entry.kind === 'group' ? 'groups' : 'channels')}>
+              <div className={'tg-chat-avatar ' + (entry.kind === 'group' ? 'group' : entry.kind === 'channel' ? 'channel' : '')}>{entry.kind === 'dm' ? <Avatar person={entry.person} size={54}/> : entry.kind === 'group' ? <Users size={24}/> : <Radio size={24}/>}</div>
+              <div className="tg-chat-content"><div className="tg-chat-line"><strong>{entry.title}</strong><time>{timeLabel(entry.timestamp || undefined) || shortDate(entry.timestamp || undefined)}</time></div>
+                <div className="tg-chat-preview"><span>{entry.preview}</span>{entry.unread > 0 ? <b className="tg-unread">{entry.unread > 99 ? '99+' : entry.unread}</b> : entry.kind === 'dm' ? <Check size={15} className="tg-read-check"/> : null}</div>
+              </div>
+            </button>)}
+          </div>
+        </>}
 
         {tab==='discover' && <div className="mx-auto max-w-4xl">
           <div className="glass rounded-2xl p-4 sm:p-5">
@@ -1126,6 +1190,13 @@ export default function App() {
         </div>}
       </section>}
     </main>
+    <nav className="tg-mobile-bottom-nav" dir="rtl" aria-label="منوی اصلی">
+      <button className={tab === 'inbox' ? 'active' : ''} onClick={() => mobileNavigate('inbox')}><MessageCircle size={23}/><span>گفتگوها</span></button>
+      <button className={tab === 'discover' ? 'active' : ''} onClick={() => mobileNavigate('discover')}><UserRound size={23}/><span>مخاطبین</span></button>
+      <button className={tab === 'channels' || tab === 'groups' ? 'active' : ''} onClick={() => mobileNavigate('channels')}><Radio size={23}/><span>کانال‌ها</span></button>
+      <button className={tab === 'profile' || tab === 'owner' ? 'active' : ''} onClick={() => mobileNavigate('profile')}><Settings size={23}/><span>تنظیمات</span></button>
+    </nav>
+    <button className="tg-compose-fab" aria-label="گفتگوی جدید" onClick={() => mobileNavigate('discover')}><Plus size={27}/></button>
     {publicProfile && <div className="fixed inset-0 z-[60] grid place-items-center bg-black/70 p-4" onClick={()=>setPublicProfile(null)}>
       <div className="glass w-full max-w-sm rounded-3xl p-6 text-center shadow-neon" onClick={e=>e.stopPropagation()}>
         <button className="ml-auto grid h-8 w-8 place-items-center rounded-lg text-slate-400 hover:bg-white/5" onClick={()=>setPublicProfile(null)}><X size={17}/></button>
