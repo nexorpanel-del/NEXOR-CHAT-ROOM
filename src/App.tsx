@@ -105,6 +105,9 @@ export default function App() {
   const [bio, setBio] = useState('');
   const [newUsername, setNewUsername] = useState('');
   const [avatarFile, setAvatarFile] = useState<File | null>(null);
+  const [phoneLink, setPhoneLink] = useState('');
+  const [phoneLinkOtp, setPhoneLinkOtp] = useState('');
+  const [phoneLinkSent, setPhoneLinkSent] = useState(false);
   const [adminUsers, setAdminUsers] = useState<Person[]>([]);
   const [adminStats, setAdminStats] = useState<Record<string, number>>({});
   const [reports, setReports] = useState<any[]>([]);
@@ -501,6 +504,30 @@ export default function App() {
     } finally { setSending(false); }
   };
 
+  const requestPhoneLink = async () => {
+    const cleanPhone = phoneLink.replace(/[^\d+]/g, '');
+    if (!/^\+[1-9]\d{7,14}$/.test(cleanPhone)) {
+      setToast('شماره را با کد کشور وارد کن؛ نمونه: +994501234567');
+      return;
+    }
+    const { error } = await db.auth.updateUser({ phone: cleanPhone });
+    if (error) setToast('ارسال کد برای اتصال شماره ناموفق بود: ' + error.message);
+    else { setPhoneLink(cleanPhone); setPhoneLinkSent(true); setToast('کد تأیید برای اتصال شماره به همین حساب ارسال شد.'); }
+  };
+
+  const confirmPhoneLink = async () => {
+    if (!/^\d{6}$/.test(phoneLinkOtp.trim())) { setToast('کد ۶ رقمی را وارد کن.'); return; }
+    const { error } = await db.auth.verifyOtp({
+      phone: phoneLink, token: phoneLinkOtp.trim(), type: 'phone_change'
+    });
+    if (error) setToast('تأیید شماره انجام نشد: ' + error.message);
+    else {
+      setPhoneLinkSent(false); setPhoneLinkOtp('');
+      await db.auth.refreshSession();
+      setToast('شماره به همین حساب فعلی متصل شد؛ نقش مالک حفظ شده است.');
+    }
+  };
+
   const saveProfile = async () => {
     if (!session) return;
     const handle = newUsername.trim().toLowerCase();
@@ -836,6 +863,17 @@ export default function App() {
               <label className="text-xs muted">بیوگرافی</label><textarea className="input min-h-24 resize-y" value={bio} onChange={e=>setBio(e.target.value)} maxLength={250}/>
               <label className="text-xs muted">عکس پروفایل</label><input className="input text-xs" type="file" accept="image/*" onChange={e=>setAvatarFile(e.target.files?.[0]||null)}/>
               <div className="flex flex-wrap gap-2"><button className="btn-primary" onClick={saveProfile}>ذخیره تغییرات</button><button className="btn-soft flex items-center gap-2" onClick={copyProfileLink}><Copy size={14}/> کپی لینک پروفایل</button></div>
+              {!session.user.phone_confirmed_at && <div className="mt-4 rounded-2xl border border-sky-300/20 bg-sky-300/5 p-4">
+                <div className="text-xs font-bold text-sky-100">اتصال شماره موبایل به همین حساب</div>
+                <p className="mt-1 text-[10px] leading-6 muted">برای حساب‌های قدیمی که با ایمیل ساخته شده‌اند. با این روش شناسه کاربر و دسترسی مالک تغییر نمی‌کند.</p>
+                {!phoneLinkSent ? <div className="mt-3 flex flex-wrap gap-2">
+                  <input className="input min-w-0 flex-1 text-left" dir="ltr" value={phoneLink} onChange={e=>setPhoneLink(e.target.value)} placeholder="+994501234567"/>
+                  <button className="btn-soft text-xs" onClick={requestPhoneLink}>ارسال کد اتصال</button>
+                </div> : <div className="mt-3 flex flex-wrap gap-2">
+                  <input className="input min-w-0 flex-1 text-center tracking-[.4em]" dir="ltr" inputMode="numeric" maxLength={6} value={phoneLinkOtp} onChange={e=>setPhoneLinkOtp(e.target.value.replace(/\D/g,'').slice(0,6))} placeholder="••••••"/>
+                  <button className="btn-primary text-xs" onClick={confirmPhoneLink}>تأیید شماره</button>
+                </div>}
+              </div>}
             </div>
           </div>
         </div>}
