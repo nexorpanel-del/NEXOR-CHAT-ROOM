@@ -115,6 +115,7 @@ export default function App() {
   const [adminChannels, setAdminChannels] = useState<any[]>([]);
   const [spaceMembers, setSpaceMembers] = useState<any[]>([]);
   const [showMembers, setShowMembers] = useState(false);
+  const [publicProfile, setPublicProfile] = useState<Person | null>(null);
   const [adminQuery, setAdminQuery] = useState('');
   const messageEnd = useRef<HTMLDivElement | null>(null);
   const activeChannel = useRef<any>(null);
@@ -323,6 +324,49 @@ export default function App() {
       }
     });
   }, [session?.user.id, refreshLists]);
+
+  useEffect(() => {
+    if (!session?.user.id) return;
+    const raw = window.location.hash;
+    if (raw.startsWith('#/user/')) {
+      const handle = decodeURIComponent(raw.slice('#/user/'.length)).replace(/^@/, '').toLowerCase();
+      db.from('profiles').select('id,username,display_name,avatar_url,bio,is_verified,vip_until')
+        .eq('username', handle).maybeSingle().then(({ data, error }: any) => {
+          if (error || !data) setToast('این پروفایل پیدا نشد.');
+          else setPublicProfile(data);
+        });
+      return;
+    }
+    const openPublicSpace = async (kind: 'group' | 'channel', slug: string) => {
+      const table = kind === 'group' ? 'groups' : 'channels';
+      const memberTable = kind === 'group' ? 'group_members' : 'channel_members';
+      const key = kind === 'group' ? 'group_id' : 'channel_id';
+      const { data, error } = await db.from(table)
+        .select('id,name,slug,description,is_public,owner_id')
+        .eq('slug', slug).maybeSingle();
+      if (error || !data) {
+        setToast('این فضا خصوصی است یا لینک آن معتبر نیست. برای فضای خصوصی از لینک دعوت استفاده کن.');
+        return;
+      }
+      const membership = await db.from(memberTable).select('role').eq(key, data.id).eq('user_id', session.user.id).maybeSingle();
+      const platformOwner = isOwner;
+      if (!data.is_public && !membership.data && data.owner_id !== session.user.id && !platformOwner) {
+        setToast('این فضا خصوصی است؛ برای ورود به لینک دعوت معتبر نیاز داری.');
+        return;
+      }
+      const joined = !!membership.data || data.owner_id === session.user.id || platformOwner;
+      setTarget({
+        id: data.id, kind, title: data.name, isPublic: data.is_public,
+        joined, role: membership.data?.role || (joined ? 'owner' : undefined)
+      });
+      setTab(kind === 'group' ? 'groups' : 'channels');
+    };
+    if (raw.startsWith('#/group/')) {
+      openPublicSpace('group', decodeURIComponent(raw.slice('#/group/'.length)));
+    } else if (raw.startsWith('#/channel/')) {
+      openPublicSpace('channel', decodeURIComponent(raw.slice('#/channel/'.length)));
+    }
+  }, [session?.user.id, isOwner]);
 
   useEffect(() => {
     messageEnd.current?.scrollIntoView({ behavior: 'smooth' });
@@ -837,6 +881,17 @@ export default function App() {
         </div>}
       </section>}
     </main>
+    {publicProfile && <div className="fixed inset-0 z-[60] grid place-items-center bg-black/70 p-4" onClick={()=>setPublicProfile(null)}>
+      <div className="glass w-full max-w-sm rounded-3xl p-6 text-center shadow-neon" onClick={e=>e.stopPropagation()}>
+        <button className="ml-auto grid h-8 w-8 place-items-center rounded-lg text-slate-400 hover:bg-white/5" onClick={()=>setPublicProfile(null)}><X size={17}/></button>
+        <div className="mx-auto mt-1 flex justify-center"><Avatar person={publicProfile} size={76}/></div>
+        <h3 className="mt-4 text-lg font-bold">{publicProfile.display_name||publicProfile.username}</h3>
+        <p className="mt-1 text-xs muted">@{publicProfile.username}</p>
+        <div className="mt-3 flex justify-center"><UserBadges person={publicProfile}/></div>
+        <p className="mt-4 whitespace-pre-wrap text-xs leading-7 text-slate-300">{publicProfile.bio||'بدون بیوگرافی'}</p>
+        <button className="btn-primary mt-5 w-full" onClick={()=>{openDm(publicProfile);setPublicProfile(null);}}>شروع گفتگوی خصوصی</button>
+      </div>
+    </div>}
     {notice && <button className="fixed bottom-4 left-4 z-50 max-w-[min(600px,90vw)] rounded-xl border border-violet-300/30 bg-[#211c3e] px-4 py-3 text-right text-xs leading-6 shadow-2xl" onClick={()=>setNotice('')}>{notice}</button>}
   </div>;
 }
