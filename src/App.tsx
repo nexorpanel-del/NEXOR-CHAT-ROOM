@@ -64,49 +64,76 @@ const db: any = supabase;
 const activeVip = (value?: string | null) => !!value && new Date(value).getTime() > Date.now();
 const activePremium = (value?: string | null) => !!value && new Date(value).getTime() > Date.now();
 const PREMIUM_STICKERS = ['🎯','🔥','⚡','🏆','🦅','🛡️','💥','👑','🚀','💎','😈','☠️'];
-const HEADSHOT_STICKERS = [{"id":"nexorhs:01","name":"HEADSHOT"},{"id":"nexorhs:02","name":"BOOYAH"},{"id":"nexorhs:03","name":"ONE TAP"},{"id":"nexorhs:04","name":"MVP"},{"id":"nexorhs:05","name":"NO MERCY"},{"id":"nexorhs:06","name":"CLUTCH"},{"id":"nexorhs:07","name":"GG"},{"id":"nexorhs:08","name":"RUSH"},{"id":"nexorhs:09","name":"LEGEND"},{"id":"nexorhs:10","name":"AIM LOCK"},{"id":"nexorhs:11","name":"WINNER"},{"id":"nexorhs:12","name":"NEXOR"},{"id":"nexorhs:13","name":"ELITE"},{"id":"nexorhs:14","name":"TOXIC"},{"id":"nexorhs:15","name":"ACE"},{"id":"nexorhs:16","name":"BEAST"},{"id":"nexorhs:17","name":"VICTORY"},{"id":"nexorhs:18","name":"HYPE"},{"id":"nexorhs:19","name":"KING"},{"id":"nexorhs:20","name":"TOP 1"}] as const;
+const HEADSHOT_STICKERS = [
+  {id:'nexorhs:01',name:'HEADSHOT',col:0,row:0},
+  {id:'nexorhs:02',name:'BOOYAH',col:1,row:0},
+  {id:'nexorhs:03',name:'ONE TAP',col:3,row:2},
+  {id:'nexorhs:04',name:'MVP',col:2,row:2},
+  {id:'nexorhs:05',name:'NO MERCY',col:4,row:1},
+  {id:'nexorhs:06',name:'CLUTCH',col:2,row:3},
+  {id:'nexorhs:07',name:'GG',col:1,row:2},
+  {id:'nexorhs:08',name:'RUSH',col:0,row:2},
+  {id:'nexorhs:09',name:'LEGEND',col:5,row:3},
+  {id:'nexorhs:10',name:'AIM LOCK',col:3,row:2},
+  {id:'nexorhs:11',name:'WINNER',col:1,row:0},
+  {id:'nexorhs:12',name:'NEXOR',col:5,row:1},
+  {id:'nexorhs:13',name:'ELITE',col:2,row:0},
+  {id:'nexorhs:14',name:'TOXIC',col:4,row:1},
+  {id:'nexorhs:15',name:'ACE',col:0,row:1},
+  {id:'nexorhs:16',name:'BEAST',col:0,row:3},
+  {id:'nexorhs:17',name:'VICTORY',col:0,row:1},
+  {id:'nexorhs:18',name:'HYPE',col:3,row:3},
+  {id:'nexorhs:19',name:'KING',col:5,row:3},
+  {id:'nexorhs:20',name:'TOP 1',col:1,row:3}
+] as const;
 const isHeadshotSticker = (value?: string | null) => !!value && HEADSHOT_STICKERS.some(sticker => sticker.id === value);
 const isPremiumSticker = (value?: string | null) => PREMIUM_STICKERS.includes(value || '') || isHeadshotSticker(value);
-function HeadshotSticker({ id, size = 92 }: { id: string; size?: number }) {
+function HeadshotSticker({ id, size = 64 }: { id: string; size?: number }) {
   const sticker = HEADSHOT_STICKERS.find(item => item.id === id);
   if (!sticker) return null;
-  const asset = import.meta.env.BASE_URL + 'assets/nexor-headshot-pack.svg#sticker-' + id.slice(-2);
-  return <svg width={size} height={size} viewBox="0 0 128 128" role="img" aria-label={sticker.name} className="drop-shadow-[0_5px_12px_rgba(168,85,247,.28)]"><use href={asset} /></svg>;
+  const asset = import.meta.env.BASE_URL + 'assets/nexor-premium-pack.webp';
+  const x = sticker.col * 20;
+  const y = sticker.row * (100 / 3);
+  return <span role="img" aria-label={sticker.name} title={sticker.name} className="inline-block align-middle drop-shadow-[0_5px_12px_rgba(168,85,247,.28)]" style={{width:size,height:size,backgroundImage:'url('+asset+')',backgroundSize:'600% 400%',backgroundPosition:x+'% '+y+'%',backgroundRepeat:'no-repeat'}} />;
 }
 const CUSTOM_EMOJIS = [
   {token:':nx_headshot:',name:'هدشات',group:'gaming',col:0,row:0},
-  {token:':nx_reza_shah:',name:'رضاشاه',group:'iran',col:1,row:0},
-  {token:':nx_cyrus:',name:'کوروش',group:'iran',col:2,row:0},
-  {token:':nx_lion_sun:',name:'شیروخورشید',group:'iran',col:3,row:0},
-  {token:':nx_faravahar:',name:'فروهر',group:'iran',col:4,row:0},
-  {token:':nx_persepolis:',name:'تخت جمشید',group:'iran',col:0,row:1},
-  {token:':nx_crown:',name:'تاج ایرانی',group:'iran',col:1,row:1},
-  {token:':nx_vip:',name:'VIP',group:'premium',col:2,row:1},
-  {token:':nx_verified:',name:'تیک آبی',group:'premium',col:3,row:1},
-  {token:':nx_iran_star:',name:'نشان ایران',group:'iran',col:4,row:1},
-  {token:':nx_silence:',name:'سکوت',group:'gaming',col:0,row:2},
-  {token:':nx_aim:',name:'ایم',group:'gaming',col:1,row:2},
-  {token:':nx_rush:',name:'راش',group:'gaming',col:2,row:2},
-  {token:':nx_gg:',name:'GG',group:'gaming',col:3,row:2},
-  {token:':nx_booyah:',name:'BOOYAH',group:'gaming',col:4,row:2},
-  {token:':nx_diamond:',name:'الماس',group:'premium',col:0,row:3},
-  {token:':nx_fire:',name:'آتش',group:'gaming',col:1,row:3},
-  {token:':nx_mvp:',name:'MVP',group:'gaming',col:2,row:3},
-  {token:':nx_love:',name:'قلب',group:'premium',col:3,row:3},
-  {token:':nx_shock:',name:'تعجب',group:'premium',col:4,row:3}
+  {token:':nx_booyah:',name:'BOOYAH',group:'brand',col:1,row:0},
+  {token:':nx_vip:',name:'VIP',group:'premium',col:2,row:0},
+  {token:':nx_verified:',name:'تیک آبی',group:'premium',col:3,row:0},
+  {token:':nx_cyrus:',name:'کوروش',group:'iran',col:4,row:0},
+  {token:':nx_reza_shah:',name:'رضاشاه',group:'iran',col:5,row:0},
+  {token:':nx_lion_sun:',name:'شیروخورشید',group:'iran',col:0,row:1},
+  {token:':nx_faravahar:',name:'فروهر',group:'iran',col:1,row:1},
+  {token:':nx_persepolis:',name:'تخت جمشید',group:'iran',col:2,row:1},
+  {token:':nx_iran_flag:',name:'پرچم ایران',group:'iran',col:3,row:1},
+  {token:':nx_skull:',name:'جمجمه',group:'gaming',col:4,row:1},
+  {token:':nx_nexor:',name:'NEXOR',group:'brand',col:5,row:1},
+  {token:':nx_ninja:',name:'نینجا',group:'gaming',col:0,row:2},
+  {token:':nx_gg:',name:'GG',group:'brand',col:1,row:2},
+  {token:':nx_mvp:',name:'MVP',group:'brand',col:2,row:2},
+  {token:':nx_aim:',name:'ایم',group:'gaming',col:3,row:2},
+  {token:':nx_heartbreak:',name:'قلب شکسته',group:'premium',col:4,row:2},
+  {token:':nx_rose:',name:'رز مشکی',group:'premium',col:5,row:2},
+  {token:':nx_wolf:',name:'گرگ',group:'gaming',col:0,row:3},
+  {token:':nx_panther:',name:'پلنگ',group:'gaming',col:1,row:3},
+  {token:':nx_masked:',name:'ماسک',group:'gaming',col:2,row:3},
+  {token:':nx_love:',name:'LOVE',group:'premium',col:3,row:3},
+  {token:':nx_diamond:',name:'الماس',group:'premium',col:4,row:3},
+  {token:':nx_throne:',name:'تخت پادشاهی',group:'premium',col:5,row:3}
 ] as const;
 const hasPremiumEmoji = (value?: string | null) => !!value && CUSTOM_EMOJIS.some(emoji => value.includes(emoji.token));
-function PremiumEmoji({ emoji, size = 32 }: { emoji: typeof CUSTOM_EMOJIS[number]; size?: number }) {
-  const x = emoji.col * 25;
+function PremiumEmoji({ emoji, size = 28 }: { emoji: typeof CUSTOM_EMOJIS[number]; size?: number }) {
+  const x = emoji.col * 20;
   const y = emoji.row * (100 / 3);
-  const asset = import.meta.env.BASE_URL + 'assets/nexor-premium-emojis.svg';
-  return <span role="img" aria-label={emoji.name} title={emoji.name} className="inline-block align-middle mx-0.5" style={{width:size,height:size,backgroundImage:'url('+asset+')',backgroundSize:'500% 400%',backgroundPosition:x+'% '+y+'%',backgroundRepeat:'no-repeat',verticalAlign:'-0.32em'}} />;
+  const asset = import.meta.env.BASE_URL + 'assets/nexor-premium-pack.webp';
+  return <span role="img" aria-label={emoji.name} title={emoji.name} className="inline-block align-middle mx-0.5" style={{width:size,height:size,backgroundImage:'url('+asset+')',backgroundSize:'600% 400%',backgroundPosition:x+'% '+y+'%',backgroundRepeat:'no-repeat',verticalAlign:'-0.32em'}} />;
 }
 function MessageRichText({ text }: { text: string }) {
   const parts = text.split(/(:nx_[a-z0-9_]+:)/gi);
   return <>{parts.map((part,index) => {
     const emoji = CUSTOM_EMOJIS.find(item => item.token === part);
-    return emoji ? <PremiumEmoji key={index} emoji={emoji} size={32}/> : <React.Fragment key={index}>{part}</React.Fragment>;
+    return emoji ? <PremiumEmoji key={index} emoji={emoji} size={28}/> : <React.Fragment key={index}>{part}</React.Fragment>;
   })}</>;
 }
 const initials = (name?: string) => (name || 'N').trim().slice(0, 1).toUpperCase();
@@ -1713,7 +1740,7 @@ export default function App() {
                   <div className="font-bold text-violet-300">پاسخ به پیام</div>
                   <div className="mt-1 line-clamp-2">{repliedMessage?.body || 'پیام اصلی'}</div>
                 </div>}
-                {message.body && (isHeadshotSticker(message.body) ? <div className="mt-2"><HeadshotSticker id={message.body} size={104}/></div> : isPremiumSticker(message.body) ? <div className="mt-2 text-5xl leading-tight" aria-label="استیکر NEXOR">{message.body}</div> : <p className="mt-2 whitespace-pre-wrap text-xs leading-7 text-slate-100"><MessageRichText text={message.body}/></p>)}
+                {message.body && (isHeadshotSticker(message.body) ? <div className="mt-2"><HeadshotSticker id={message.body} size={64}/></div> : isPremiumSticker(message.body) ? <div className="mt-2 text-5xl leading-tight" aria-label="استیکر NEXOR">{message.body}</div> : <p className="mt-2 whitespace-pre-wrap text-xs leading-7 text-slate-100"><MessageRichText text={message.body}/></p>)}
                 {message.attachment_path && <MediaAttachment url={message.attachment_url} type={message.attachment_type}/>}
                 <div className="mt-2 flex items-center gap-3 text-[9px] text-slate-500">
                   {message.edited_at && <span>ویرایش‌شده</span>}
@@ -1768,7 +1795,7 @@ export default function App() {
               <button type="button" onClick={()=>setStickerPack('iran')} className={'rounded-xl border px-2 py-2 text-[10px] '+(stickerPack==='iran'?'border-amber-300/40 bg-amber-400/15 text-amber-100':'border-white/10 bg-black/20 muted')}>🇮🇷 ایران</button>
               <button type="button" onClick={()=>setStickerPack('premium')} className={'rounded-xl border px-2 py-2 text-[10px] '+(stickerPack==='premium'?'border-violet-300/40 bg-violet-500/15 text-violet-100':'border-white/10 bg-black/20 muted')}>👑 ویژه</button>
             </div>
-            <div className="grid grid-cols-5 gap-2">{stickerPack==='nexor'?PREMIUM_STICKERS.map(sticker=><button key={sticker} type="button" className="grid h-12 place-items-center rounded-xl border border-amber-200/15 bg-black/20 text-2xl hover:bg-amber-200/10" onClick={()=>{setCompose(sticker);setShowStickerPicker(false);}}>{sticker}</button>):CUSTOM_EMOJIS.filter(item=>item.group===(stickerPack==='headshot'?'gaming':stickerPack)).map(emoji=><button key={emoji.token} type="button" title={emoji.name} className="grid min-h-[72px] place-items-center rounded-xl border border-violet-300/20 bg-[#171324] p-1 hover:border-rose-300/50 hover:bg-[#21152f]" onClick={()=>{setCompose(current=>emoji.token+(current.trim()?' '+current.trimStart():' '));setShowStickerPicker(false);}}><PremiumEmoji emoji={emoji} size={44}/><span className="text-[9px] font-bold text-slate-200">{emoji.name}</span></button>)}</div>
+            <div className="grid grid-cols-5 gap-2">{CUSTOM_EMOJIS.filter(item=>item.group===(stickerPack==='headshot'?'gaming':stickerPack==='nexor'?'brand':stickerPack)).map(emoji=><button key={emoji.token} type="button" title={emoji.name} className="grid min-h-[72px] place-items-center rounded-xl border border-violet-300/20 bg-[#171324] p-1 hover:border-rose-300/50 hover:bg-[#21152f]" onClick={()=>{setCompose(current=>emoji.token+(current.trim()?' '+current.trimStart():' '));setShowStickerPicker(false);}}><PremiumEmoji emoji={emoji} size={36}/><span className="text-[9px] font-bold text-slate-200">{emoji.name}</span></button>)}</div>
             
           </div>}
           <div className="flex items-end gap-2 rounded-2xl border border-violet-300/15 bg-[#151528] p-2">
