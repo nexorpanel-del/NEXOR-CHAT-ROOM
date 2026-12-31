@@ -82,6 +82,9 @@ export default function App() {
   const [otp, setOtp] = useState('');
   const [usernameForSignup, setUsernameForSignup] = useState('');
   const [otpSent, setOtpSent] = useState(false);
+  const [legacyLogin, setLegacyLogin] = useState(false);
+  const [legacyEmail, setLegacyEmail] = useState('');
+  const [legacyPassword, setLegacyPassword] = useState('');
   const [authBusy, setAuthBusy] = useState(false);
   const [notice, setNotice] = useState('');
   const [profile, setProfile] = useState<Person | null>(null);
@@ -375,6 +378,15 @@ export default function App() {
     messageEnd.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages.length]);
 
+  const signInLegacy = async () => {
+    if (!legacyEmail.trim() || !legacyPassword) { setToast('ایمیل و رمز حساب قبلی را وارد کن.'); return; }
+    setAuthBusy(true);
+    const { error } = await db.auth.signInWithPassword({ email: legacyEmail.trim(), password: legacyPassword });
+    setAuthBusy(false);
+    if (error) setToast('ورود حساب قبلی ناموفق بود: ' + error.message);
+    else setToast('حساب قبلی متصل شد؛ از بخش پروفایل شماره موبایل را تأیید کن.');
+  };
+
   const requestOtp = async () => {
     const cleanPhone = phone.replace(/[^\d+]/g, '');
     if (!/^\+[1-9]\d{7,14}$/.test(cleanPhone)) {
@@ -635,17 +647,25 @@ export default function App() {
         <p className="mt-2 text-sm muted">پیام‌رسان آنلاین، سریع و خصوصی</p>
       </div>
       <div className="mt-8 space-y-3">
-        {!otpSent ? <>
+        {!legacyLogin && !otpSent ? <>
           <label className="block text-xs muted">شماره موبایل با کد کشور</label>
           <input className="input text-left" dir="ltr" value={phone} onChange={e => setPhone(e.target.value)} placeholder="+994501234567" autoComplete="tel" />
           <label className="block text-xs muted">نام کاربری (برای حساب جدید، اختیاری)</label>
           <input className="input text-left" dir="ltr" value={usernameForSignup} onChange={e => setUsernameForSignup(e.target.value)} placeholder="nexor_user" />
           <button className="btn-primary w-full" disabled={authBusy} onClick={requestOtp}>{authBusy ? 'در حال ارسال…' : 'ارسال کد پیامکی'}</button>
-        </> : <>
+          <button className="btn-soft w-full text-xs" onClick={()=>setLegacyLogin(true)}>ورود موقت حساب قبلی برای انتقال به شماره موبایل</button>
+        </> : !legacyLogin && otpSent ? <>
           <label className="block text-xs muted">کد ۶ رقمی ارسال‌شده</label>
           <input className="input text-center text-xl tracking-[.5em]" dir="ltr" inputMode="numeric" maxLength={6} value={otp} onChange={e => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))} placeholder="••••••" />
           <button className="btn-primary w-full" disabled={authBusy} onClick={verifyOtp}>{authBusy ? 'در حال بررسی…' : 'تأیید کد و ورود'}</button>
           <button className="btn-soft w-full" onClick={() => { setOtpSent(false); setOtp(''); }}>تغییر شماره موبایل</button>
+        </> : <>
+          <label className="block text-xs muted">ایمیل حساب قبلی</label>
+          <input className="input text-left" dir="ltr" type="email" value={legacyEmail} onChange={e=>setLegacyEmail(e.target.value)} placeholder="owner@example.com" autoComplete="username"/>
+          <label className="block text-xs muted">رمز عبور همان حساب</label>
+          <input className="input text-left" dir="ltr" type="password" value={legacyPassword} onChange={e=>setLegacyPassword(e.target.value)} placeholder="••••••••" autoComplete="current-password"/>
+          <button className="btn-primary w-full" disabled={authBusy} onClick={signInLegacy}>{authBusy?'در حال ورود…':'ورود و انتقال حساب قبلی'}</button>
+          <button className="btn-soft w-full" onClick={()=>setLegacyLogin(false)}>بازگشت به ورود پیامکی</button>
         </>}
       </div>
       <div className="mt-5 rounded-xl border border-violet-300/15 bg-violet-400/5 p-3 text-xs leading-7 text-violet-100/80">
