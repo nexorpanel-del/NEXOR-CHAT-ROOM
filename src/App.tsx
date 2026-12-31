@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Session } from '@supabase/supabase-js';
 import {
   BadgeCheck, Ban, Bell, Check, CheckCheck, ChevronLeft, Copy, Crown, Hash, Image as ImageIcon,
-  Home, LogOut, MessageCircle, MoreVertical, Plus, Radio, Search, Send, Settings, Shield, ShieldCheck, UserRound, Users, X
+  Bot, Home, Link2, LogOut, MessageCircle, MoreVertical, Palette, Plus, Radio, Reply, Search, Send, Settings, Shield, ShieldCheck, Smile, UserRound, Users, X
 } from 'lucide-react';
 import { supabase } from './lib/supabase';
 
@@ -16,6 +16,7 @@ type Target = {
   isPublic?: boolean;
   joined?: boolean;
   role?: string;
+  externalLink?: string | null;
 };
 type Person = {
   id: string;
@@ -39,6 +40,7 @@ type ChatMessage = {
   attachment_path?: string | null;
   attachment_type?: string | null;
   attachment_url?: string | null;
+  reply_to?: string | null;
   readByPeer?: boolean;
   profile?: Person | null;
 };
@@ -46,6 +48,15 @@ type InboxEntry = {
   key: string; kind: Kind; title: string; preview: string;
   timestamp?: string | null; unread: number; person?: Person | null; target: Target;
 };
+
+const CHAT_THEMES = [
+  { id: 'ocean', name: 'اقیانوسی', accent: '#229ed9', secondary: '#526bd5' },
+  { id: 'violet', name: 'بنفش', accent: '#9b65f5', secondary: '#6943c6' },
+  { id: 'emerald', name: 'زمردی', accent: '#16b889', secondary: '#167d78' },
+  { id: 'ruby', name: 'قرمز', accent: '#f0445e', secondary: '#a92e4c' },
+  { id: 'rose', name: 'صورتی', accent: '#e45ca7', secondary: '#a34b9e' },
+  { id: 'amber', name: 'طلایی', accent: '#d79a36', secondary: '#9d6528' }
+] as const;
 
 const db: any = supabase;
 const activeVip = (value?: string | null) => !!value && new Date(value).getTime() > Date.now();
@@ -130,6 +141,10 @@ export default function App() {
   const [isOwner, setIsOwner] = useState(false);
   const [tab, setTab] = useState<Tab>('inbox');
   const [target, setTarget] = useState<Target | null>(null);
+  const [theme, setTheme] = useState<string>(() => readNexorCache<string>('nexor-theme', 'ocean'));
+  const [replyTarget, setReplyTarget] = useState<ChatMessage | null>(null);
+  const [reportBotTarget, setReportBotTarget] = useState<ChatMessage | null>(null);
+  const [reactionMap, setReactionMap] = useState<Record<string, Array<{ emoji: string; count: number; reacted: boolean }>>>({});
   const [inboxFilter, setInboxFilter] = useState<'all' | 'dm' | 'group' | 'channel'>('all');
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [dms, setDms] = useState<any[]>([]);
@@ -180,6 +195,17 @@ export default function App() {
     }, 4200);
   };
 
+  useEffect(() => {
+    document.documentElement.dataset.nexorTheme = theme;
+    writeNexorCache('nexor-theme', theme);
+  }, [theme]);
+
+  useEffect(() => {
+    setReplyTarget(null);
+    setReportBotTarget(null);
+    setCompose('');
+  }, [target?.id, target?.kind]);
+
   useEffect(() => () => {
     if (toastTimer.current !== null) window.clearTimeout(toastTimer.current);
     messageLoadId.current += 1;
@@ -189,8 +215,8 @@ export default function App() {
     try {
       const [memberRows, groupRows, channelRows, convRows, channelMembers, noticeRows, groupRecentRows, channelRecentRows] = await Promise.all([
         db.from('group_members').select('group_id,role,last_read_at').eq('user_id', userId),
-        db.from('groups').select('id,name,slug,description,is_public,owner_id,created_at').order('created_at', { ascending: false }).limit(100),
-        db.from('channels').select('id,name,slug,description,is_public,owner_id,created_at').order('created_at', { ascending: false }).limit(100),
+        db.from('groups').select('id,name,slug,description,is_public,owner_id,external_link,created_at').order('created_at', { ascending: false }).limit(100),
+        db.from('channels').select('id,name,slug,description,is_public,owner_id,external_link,created_at').order('created_at', { ascending: false }).limit(100),
         db.from('conversation_members').select('conversation_id,last_read_at').eq('user_id', userId),
         db.from('channel_members').select('channel_id,role,last_read_at').eq('user_id', userId),
         db.from('announcements').select('id,title,body,created_at').eq('is_published', true).order('created_at', { ascending: false }).limit(5),
@@ -610,6 +636,40 @@ export default function App() {
     };
   }, [target?.id, target?.kind, session?.user.id, loadMessages]);
 
+  useEffect(() => {
+    if (!target || !session || !messages.length) {
+      setReactionMap({});
+      return;
+    }
+    const ids = messages.map(message => message.id).filter(id => !id.startsWith('pending-'));
+    if (!ids.length) {
+      setReactionMap({});
+      return;
+    }
+    let active = true;
+    const refresh = async () => {
+      const { data, error } = await db.from('message_reactions')
+        .select('target_message_id,emoji,user_id')
+        .eq('target_type', target.kind).in('target_message_id', ids);
+      if (!active || error) return;
+      const grouped: Record<string, Record<string, { emoji: string; count: number; reacted: boolean }>> = {};
+      (data || []).forEach((row: any) => {
+        if (!grouped[row.target_message_id]) grouped[row.target_message_id] = {};
+        if (!grouped[row.target_message_id][row.emoji]) {
+          grouped[row.target_message_id][row.emoji] = { emoji: row.emoji, count: 0, reacted: false };
+        }
+        grouped[row.target_message_id][row.emoji].count += 1;
+        if (row.user_id === session.user.id) grouped[row.target_message_id][row.emoji].reacted = true;
+      });
+      const next: Record<string, Array<{ emoji: string; count: number; reacted: boolean }>> = {};
+      Object.keys(grouped).forEach(id => { next[id] = Object.values(grouped[id]); });
+      setReactionMap(next);
+    };
+    refresh();
+    const timer = window.setInterval(refresh, 7000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [target?.id, target?.kind, session?.user.id, messages.map(message => message.id).join('|')]);
+
   const loadSpaceMembers = useCallback(async (selected: Target | null) => {
     if (!selected || selected.kind === 'dm') { setSpaceMembers([]); return; }
     const userId = session?.user.id;
@@ -861,7 +921,7 @@ export default function App() {
       const memberTable = kind === 'group' ? 'group_members' : 'channel_members';
       const key = kind === 'group' ? 'group_id' : 'channel_id';
       const { data, error } = await db.from(table)
-        .select('id,name,slug,description,is_public,owner_id')
+        .select('id,name,slug,description,is_public,owner_id,external_link')
         .eq('slug', slug).maybeSingle();
       if (error || !data) {
         setToast('این فضا خصوصی است یا لینک آن معتبر نیست. برای فضای خصوصی از لینک دعوت استفاده کن.');
@@ -972,8 +1032,8 @@ export default function App() {
       const [byUsername, byName, groupRows, channelRows] = await Promise.all([
         db.from('profiles').select('id,username,display_name,avatar_url,bio,is_verified,vip_until,role').ilike('username', '%' + safe + '%').limit(25),
         db.from('profiles').select('id,username,display_name,avatar_url,bio,is_verified,vip_until,role').ilike('display_name', '%' + safe + '%').limit(25),
-        db.from('groups').select('id,name,slug,description,is_public,owner_id').eq('is_public', true).ilike('name', '%' + safe + '%').limit(20),
-        db.from('channels').select('id,name,slug,description,is_public,owner_id').eq('is_public', true).ilike('name', '%' + safe + '%').limit(20)
+        db.from('groups').select('id,name,slug,description,is_public,owner_id,external_link').eq('is_public', true).ilike('name', '%' + safe + '%').limit(20),
+        db.from('channels').select('id,name,slug,description,is_public,owner_id,external_link').eq('is_public', true).ilike('name', '%' + safe + '%').limit(20)
       ]);
       const firstError = byUsername.error || byName.error || groupRows.error || channelRows.error;
       if (firstError) throw firstError;
@@ -1026,7 +1086,43 @@ export default function App() {
   };
 
   const sendMessage = async () => {
-    if (!target || !session || sending || (!compose.trim() && !file)) return;
+    if (!target || !session || sending) return;
+    const textToSend = compose.trim();
+    if (replyTarget && !reportBotTarget && ['گزارش ربات', '/report', '@reportbot'].includes(textToSend.toLowerCase())) {
+      setReportBotTarget(replyTarget);
+      setReplyTarget(null);
+      setCompose('');
+      setToast('🤖 ربات گزارش: لطفاً متن خود را بنویسید.');
+      return;
+    }
+    if (reportBotTarget) {
+      if (!textToSend) return;
+      if (textToSend.length < 3 || textToSend.length > 1000) {
+        setToast('متن گزارش باید بین ۳ تا ۱۰۰۰ نویسه باشد.');
+        return;
+      }
+      setSending(true);
+      const reportType = target.kind === 'dm' ? 'private_message' : target.kind === 'group' ? 'group_message' : 'channel_message';
+      try {
+        const { error } = await db.from('reports').insert({
+          reporter_id: session.user.id,
+          target_type: reportType,
+          target_id: reportBotTarget.id,
+          reason: textToSend,
+          details: 'ارسال‌شده از ربات گزارش NEXOR · متن پیام: ' + (reportBotTarget.body || '').slice(0, 700)
+        });
+        if (error) throw error;
+        setReportBotTarget(null);
+        setCompose('');
+        setToast('گزارش به مالک ارسال شد. ممنون از اطلاع‌رسانی شما.');
+      } catch (error: any) {
+        setToast('ارسال گزارش ناموفق بود: ' + (error?.message || 'خطای نامشخص'));
+      } finally {
+        setSending(false);
+      }
+      return;
+    }
+    if (!textToSend && !file) return;
     if (target.kind === 'channel' && !['owner','admin'].includes(target.role || '')) {
       setToast('فقط مدیران کانال اجازه انتشار پست دارند.');
       return;
@@ -1056,6 +1152,7 @@ export default function App() {
       const table = selected.kind === 'dm' ? 'private_messages' : selected.kind === 'group' ? 'group_messages' : 'channel_messages';
       const column = selected.kind === 'dm' ? 'conversation_id' : selected.kind === 'group' ? 'group_id' : 'channel_id';
       const payload: any = { [column]: selected.id, sender_id: session.user.id, body };
+      if (replyTarget) payload.reply_to = replyTarget.id;
       if (attachmentPath) { payload.attachment_path = attachmentPath; payload.attachment_type = attachmentType; }
       const { data: savedMessage, error } = await db.from(table).insert(payload).select('*').single();
       if (error) throw error;
@@ -1080,7 +1177,7 @@ export default function App() {
           }
           return [...withoutPending, confirmed].sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime()).slice(-250);
         });
-        setCompose(''); setFile(null);
+        setCompose(''); setFile(null); setReplyTarget(null);
         const input = document.getElementById('attachment-input') as HTMLInputElement | null;
         if (input) input.value = '';
       }
@@ -1150,13 +1247,68 @@ export default function App() {
 
   const reportMessage = async (message: ChatMessage) => {
     if (!session || !target) return;
-    const reason = window.prompt('دلیل گزارش این پیام چیست؟');
-    if (!reason?.trim()) return;
-    const targetType = target.kind === 'dm' ? 'private_message' : target.kind === 'group' ? 'group_message' : 'channel_message';
-    const { error } = await db.from('reports').insert({
-      reporter_id: session.user.id, target_type: targetType, target_id: message.id, reason: reason.trim()
-    });
-    setToast(error ? 'ثبت گزارش ناموفق بود: ' + error.message : 'گزارش برای بررسی ارسال شد.');
+    setReplyTarget(message);
+    setReportBotTarget(message);
+    setCompose('');
+    setToast('🤖 ربات گزارش: لطفاً متن خود را بنویسید.');
+  };
+
+  const setSpaceExternalLink = async () => {
+    if (!target || target.kind === 'dm' || !['owner', 'admin'].includes(target.role || '')) return;
+    const entered = window.prompt('لینک بیرونی گروه یا کانال را وارد کن. برای حذف، کادر را خالی بگذار.', target.externalLink || '');
+    if (entered === null) return;
+    let link: string | null = null;
+    if (entered.trim()) {
+      try {
+        const parsed = new URL(entered.trim());
+        if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') throw new Error('protocol');
+        link = parsed.toString();
+      } catch {
+        setToast('لینک معتبر نیست؛ آدرس باید با https:// یا http:// شروع شود.');
+        return;
+      }
+    }
+    const table = target.kind === 'group' ? 'groups' : 'channels';
+    const { error } = await db.from(table).update({ external_link: link }).eq('id', target.id);
+    if (error) {
+      setToast('ذخیره لینک ناموفق بود: ' + error.message);
+      return;
+    }
+    setTarget({ ...target, externalLink: link });
+    if (target.kind === 'group') setGroups(items => items.map(item => item.id === target.id ? { ...item, external_link: link } : item));
+    else setChannels(items => items.map(item => item.id === target.id ? { ...item, external_link: link } : item));
+    setToast(link ? 'لینک گروه/کانال ذخیره شد.' : 'لینک حذف شد.');
+  };
+
+  const toggleReaction = async (message: ChatMessage, emoji: string) => {
+    if (!session || !target || message.id.startsWith('pending-')) return;
+    const lookup = await db.from('message_reactions').select('id')
+      .eq('target_type', target.kind).eq('target_message_id', message.id)
+      .eq('user_id', session.user.id).eq('emoji', emoji).maybeSingle();
+    if (lookup.error) {
+      setToast('واکنش بارگذاری نشد: ' + lookup.error.message);
+      return;
+    }
+    const result = lookup.data
+      ? await db.from('message_reactions').delete().eq('id', lookup.data.id)
+      : await db.from('message_reactions').insert({
+          target_type: target.kind, target_message_id: message.id, user_id: session.user.id, emoji
+        });
+    if (result.error) {
+      setToast('ثبت واکنش ناموفق بود: ' + result.error.message);
+      return;
+    }
+    const refreshed = await db.from('message_reactions').select('emoji,user_id')
+      .eq('target_type', target.kind).eq('target_message_id', message.id);
+    if (!refreshed.error) {
+      const grouped: Record<string, { emoji: string; count: number; reacted: boolean }> = {};
+      (refreshed.data || []).forEach((row: any) => {
+        if (!grouped[row.emoji]) grouped[row.emoji] = { emoji: row.emoji, count: 0, reacted: false };
+        grouped[row.emoji].count += 1;
+        if (row.user_id === session.user.id) grouped[row.emoji].reacted = true;
+      });
+      setReactionMap(current => ({ ...current, [message.id]: Object.values(grouped) }));
+    }
   };
 
   const deleteOwnMessage = async (message: ChatMessage) => {
@@ -1303,13 +1455,13 @@ export default function App() {
       key: 'group-' + g.id, kind: 'group', title: g.name,
       preview: g.last_message?.body || g.description || (g.membership ? 'گروه گفتگوی NEXOR' : 'گروه عمومی'),
       timestamp: g.last_activity_at || g.last_message?.created_at || g.created_at, unread: 0,
-      target: { id: g.id, kind: 'group', title: g.name, isPublic: g.is_public, joined: !!g.membership, role: g.membership?.role }
+      target: { id: g.id, kind: 'group', title: g.name, isPublic: g.is_public, joined: !!g.membership, role: g.membership?.role, externalLink: g.external_link }
     }));
     channels.forEach((c: any) => entries.push({
       key: 'channel-' + c.id, kind: 'channel', title: c.name,
       preview: c.last_message?.body || c.description || (c.membership ? 'کانال اطلاع‌رسانی' : 'کانال عمومی'),
       timestamp: c.last_activity_at || c.last_message?.created_at || c.created_at, unread: 0,
-      target: { id: c.id, kind: 'channel', title: c.name, isPublic: c.is_public, joined: !!c.membership, role: c.membership?.role }
+      target: { id: c.id, kind: 'channel', title: c.name, isPublic: c.is_public, joined: !!c.membership, role: c.membership?.role, externalLink: c.external_link }
     }));
     return entries.filter(item => inboxFilter === 'all' || item.kind === inboxFilter)
       .sort((a, b) => new Date(b.timestamp || 0).getTime() - new Date(a.timestamp || 0).getTime());
@@ -1324,7 +1476,7 @@ export default function App() {
     if (next === 'inbox') setInboxFilter('all');
   };
 
-  return <div className={'telegram-app-shell app-grid grid min-h-screen grid-cols-[280px_minmax(0,1fr)]' + (target ? ' tg-chat-open' : '')}>
+  return <div className={'telegram-app-shell theme-' + theme + ' app-grid grid min-h-screen grid-cols-[280px_minmax(0,1fr)]' + (target ? ' tg-chat-open' : '')}>
     <aside className="glass sticky top-0 flex h-screen min-h-0 flex-col border-y-0 border-r-0 p-4">
       <div className="flex items-center gap-3 px-1 pb-6 pt-2">
         <div className="grid h-11 w-11 place-items-center rounded-2xl border border-violet-200/30 bg-gradient-to-br from-violet-600 to-blue-700 text-xl font-black shadow-neon">N</div>
@@ -1355,14 +1507,14 @@ export default function App() {
           {dm.peer?.is_verified && <BadgeCheck size={13} className="text-sky-300" />}
         </button>)}
         <div className="sidebar-label mt-5 px-2 text-[10px] font-bold tracking-widest text-slate-500">گروه‌ها</div>
-        {groups.slice(0, 12).map(g => <button key={g.id} onClick={() => openTarget({ id:g.id,kind:'group',title:g.name,isPublic:g.is_public,joined:!!g.membership,role:g.membership?.role },'groups')}
+        {groups.slice(0, 12).map(g => <button key={g.id} onClick={() => openTarget({ id:g.id,kind:'group',title:g.name,isPublic:g.is_public,joined:!!g.membership,role:g.membership?.role,externalLink:g.external_link },'groups')}
           className={'sidebar-item flex w-full items-center gap-2 rounded-xl p-2 text-right text-xs ' + (target?.id===g.id?'bg-violet-500/15':'hover:bg-white/5')}>
           <span className="grid h-8 w-8 place-items-center rounded-xl bg-indigo-500/15 text-indigo-200"><Users size={15}/></span>
           <span className="sidebar-copy flex-1 truncate">{g.name}</span>
           {!g.is_public && <Shield size={12} className="text-slate-500"/>}
         </button>)}
         <div className="sidebar-label mt-5 px-2 text-[10px] font-bold tracking-widest text-slate-500">کانال‌ها</div>
-        {channels.slice(0, 12).map(c => <button key={c.id} onClick={() => openTarget({ id:c.id,kind:'channel',title:c.name,isPublic:c.is_public,joined:!!c.membership,role:c.membership?.role },'channels')}
+        {channels.slice(0, 12).map(c => <button key={c.id} onClick={() => openTarget({ id:c.id,kind:'channel',title:c.name,isPublic:c.is_public,joined:!!c.membership,role:c.membership?.role,externalLink:c.external_link },'channels')}
           className={'sidebar-item flex w-full items-center gap-2 rounded-xl p-2 text-right text-xs ' + (target?.id===c.id?'bg-violet-500/15':'hover:bg-white/5')}>
           <span className="grid h-8 w-8 place-items-center rounded-xl bg-sky-500/15 text-sky-200"><Radio size={15}/></span>
           <span className="sidebar-copy flex-1 truncate">{c.name}</span>
@@ -1418,6 +1570,7 @@ export default function App() {
           {isVip && <span className="badge-vip hidden sm:inline-flex"><Crown size={12}/> عضویت VIP</span>}
           {target && <button className="btn-soft inline-flex items-center gap-2 text-[10px] sm:text-xs" onClick={() => mobileNavigate('inbox')} title="بازگشت به صفحه اصلی"><Home size={15}/> صفحه اصلی</button>}
           <a className="btn-soft inline-flex items-center gap-2 text-[10px] sm:text-xs" href="https://github.com/nexorpanel-del/NEXOR-CHAT-ROOM/releases/latest/download/NEXOR-CHAT.apk" target="_blank" rel="noreferrer" title="دانلود نسخه اندروید NEXOR CHAT">⬇ دانلود APK</a>
+          {target?.externalLink && <a className="btn-soft inline-flex items-center gap-1 text-[10px] sm:text-xs" href={target.externalLink} target="_blank" rel="noreferrer"><Link2 size={14}/> لینک بیرونی</a>}
           {target && (target.kind === 'group' || target.kind === 'channel') && target.joined && (target.isPublic || target.role === 'owner' || target.role === 'admin') && <button className="btn-soft hidden items-center gap-2 sm:flex" onClick={target.isPublic ? copySpacePublicLink : copyInvite}><Copy size={14}/> {target.isPublic ? 'لینک اختصاصی NEXOR' : 'لینک دعوت'}</button>}
         </div>
       </header>
@@ -1432,6 +1585,8 @@ export default function App() {
             <button className="btn-soft flex items-center gap-2 text-xs" onClick={()=>setShowMembers(!showMembers)}><Users size={13}/> اعضا ({spaceMembers.length})</button>
             {(target.role==='owner'||target.role==='admin') && <button className="btn-soft flex items-center gap-2 text-xs" onClick={copyInvite}><Copy size={13}/> دعوت</button>}
             {target.isPublic && <button className="btn-soft hidden items-center gap-2 text-xs sm:flex" onClick={copySpacePublicLink}><Radio size={13}/> لینک عمومی</button>}
+            {(target.role === 'owner' || target.role === 'admin') && <button className="btn-soft flex items-center gap-1 text-xs" onClick={setSpaceExternalLink}><Link2 size={13}/> {target.externalLink ? 'ویرایش لینک' : 'افزودن لینک'}</button>}
+            {target.externalLink && <a className="btn-soft flex items-center gap-1 text-xs" href={target.externalLink} target="_blank" rel="noreferrer"><Link2 size={13}/> باز کردن لینک</a>}
           </div>}
         </div>
         {showMembers && target.kind!=='dm' && target.joined && <div className="max-h-56 flex-shrink-0 overflow-y-auto border-b border-white/10 bg-[#111225]/80 px-4 py-3 sm:px-7">
@@ -1452,6 +1607,8 @@ export default function App() {
           {targetMessages.map(message => {
             const mine = message.sender_id===session.user.id;
             const author = message.profile;
+            const repliedMessage = message.reply_to ? targetMessages.find(item => item.id === message.reply_to) : null;
+            const reactions = reactionMap[message.id] || [];
             return <div key={message.id} className={'flex items-start gap-2.5 ' + (mine?'justify-start':'justify-start')}>
               <Avatar person={author} size={35}/>
               <div className={'message-bubble ' + (mine?'message-mine':'') + (activeVip(author?.vip_until)?' message-vip':'')}>
@@ -1461,12 +1618,26 @@ export default function App() {
                   <time className="text-[9px] muted">{timeLabel(message.created_at)}</time>
                   {mine && <span className="text-[9px] text-violet-300">{message.readByPeer ? <CheckCheck size={12}/> : <Check size={12}/>}</span>}
                 </div>
+                {message.reply_to && <div className="mt-2 rounded-lg border-r-2 border-violet-400/70 bg-black/10 px-2 py-1.5 text-[10px]">
+                  <div className="font-bold text-violet-300">پاسخ به پیام</div>
+                  <div className="mt-1 line-clamp-2">{repliedMessage?.body || 'پیام اصلی'}</div>
+                </div>}
                 {message.body && <p className="mt-2 whitespace-pre-wrap text-xs leading-7 text-slate-100">{message.body}</p>}
                 {message.attachment_path && <MediaAttachment url={message.attachment_url} type={message.attachment_type}/>}
                 <div className="mt-2 flex items-center gap-3 text-[9px] text-slate-500">
                   {message.edited_at && <span>ویرایش‌شده</span>}
+                  <button onClick={() => setReplyTarget(message)} className="inline-flex items-center gap-1 hover:text-violet-300"><Reply size={12}/> پاسخ</button>
                   {mine && <button onClick={()=>deleteOwnMessage(message)} className="hover:text-rose-300">حذف پیام</button>}
-                  {!mine && <button onClick={()=>reportMessage(message)} className="hover:text-amber-200">گزارش</button>}
+                  {!mine && <button onClick={()=>reportMessage(message)} className="hover:text-amber-200">گزارش با ربات</button>}
+                </div>
+                <div className="mt-2 flex flex-wrap gap-1">
+                  {['👍','❤️','😂','😮','🔥','👏'].map(emoji => {
+                    const item = reactions.find(reaction => reaction.emoji === emoji);
+                    return <button key={emoji} onClick={() => toggleReaction(message, emoji)}
+                      className={'rounded-full border px-2 py-1 text-[10px] transition ' + (item?.reacted ? 'border-violet-400/50 bg-violet-500/15' : 'border-white/10 bg-black/5 hover:bg-white/10')}>
+                      {emoji}{item ? ' ' + item.count : ''}
+                    </button>;
+                  })}
                 </div>
               </div>
             </div>;
@@ -1476,13 +1647,22 @@ export default function App() {
         <div className="border-t border-white/10 bg-[#0d0f1e]/85 p-3 sm:px-7 sm:py-4">
           {!target.joined && target.kind!=='dm' ? <div className="rounded-xl border border-amber-300/15 bg-amber-300/5 p-3 text-center text-xs text-amber-100/80">برای ارسال پیام ابتدا عضو این فضا شو.</div> :
           !isChannelWriter ? <div className="rounded-xl border border-sky-300/15 bg-sky-300/5 p-3 text-center text-xs text-sky-100/80">فقط مالک یا مدیر کانال می‌تواند پست منتشر کند.</div> :
+          {replyTarget && <div className="mb-2 flex flex-wrap items-center gap-2 rounded-xl border border-violet-300/20 bg-violet-500/10 p-2 text-[11px]">
+            <span className="min-w-0 flex-1 truncate">↩ پاسخ به: {replyTarget.profile?.display_name || '@' + (replyTarget.profile?.username || 'کاربر')}</span>
+            <button className="btn-soft text-[10px]" onClick={() => { setReportBotTarget(replyTarget); setReplyTarget(null); setCompose(''); setToast('🤖 ربات گزارش: لطفاً متن خود را بنویسید.'); }}><Bot size={13}/> ربات گزارش</button>
+            <button onClick={() => setReplyTarget(null)} aria-label="لغو پاسخ"><X size={14}/></button>
+          </div>}
+          {reportBotTarget && <div className="mb-2 flex items-center gap-2 rounded-xl border border-amber-300/20 bg-amber-300/10 p-2 text-[11px] text-amber-100">
+            <Bot size={16}/><span className="flex-1">ربات گزارش NEXOR: لطفاً متن خود را بنویسید تا برای مالک ارسال شود.</span>
+            <button onClick={() => setReportBotTarget(null)} aria-label="لغو گزارش"><X size={14}/></button>
+          </div>}
           <div className="flex items-end gap-2 rounded-2xl border border-violet-300/15 bg-[#151528] p-2">
             <label className="grid h-10 w-10 flex-shrink-0 cursor-pointer place-items-center rounded-xl text-slate-400 hover:bg-white/5 hover:text-violet-200" title="افزودن تصویر یا فایل">
               <ImageIcon size={18}/><input id="attachment-input" type="file" className="hidden" accept="image/*,video/mp4,audio/mpeg,audio/mp4,application/pdf" onChange={e=>setFile(e.target.files?.[0]||null)}/>
             </label>
             <div className="min-w-0 flex-1">
               {file && <div className="mb-1 flex items-center gap-2 text-[10px] text-violet-200">{file.name}<button onClick={()=>setFile(null)}><X size={12}/></button></div>}
-              <textarea rows={1} className="max-h-28 min-h-10 w-full resize-y bg-transparent px-2 py-2 text-xs text-white outline-none placeholder:text-slate-600" value={compose} onChange={e=>setCompose(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();sendMessage();}}} placeholder="پیام خود را بنویس…"/>
+              <textarea rows={1} className="max-h-28 min-h-10 w-full resize-y bg-transparent px-2 py-2 text-xs text-white outline-none placeholder:text-slate-600" value={compose} onChange={e=>setCompose(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();sendMessage();}}} placeholder={reportBotTarget ? 'متن گزارش را بنویس…' : replyTarget ? 'پاسخ خود را بنویس…' : 'پیام خود را بنویس…'}/>
             </div>
             <button className="btn-primary grid h-10 w-11 flex-shrink-0 place-items-center p-0" onClick={sendMessage} disabled={sending||(!compose.trim()&&!file)}><Send size={17}/></button>
           </div>}
@@ -1565,6 +1745,18 @@ export default function App() {
                   <button className="btn-soft flex items-center gap-2" onClick={copyProfileLink}><Copy size={14} /> کپی لینک پروفایل</button>
                 </div>
               </div>
+              <div className="mt-7 border-t border-white/10 pt-5">
+                <div className="mb-3 flex items-center gap-2"><Palette size={17}/><h3 className="text-sm font-bold">انتخاب تم برنامه</h3></div>
+                <p className="mb-3 text-[10px] muted">رنگ دلخواهت را انتخاب کن؛ تنظیم فقط برای همین دستگاه و حساب مرورگر ذخیره می‌شود.</p>
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                  {CHAT_THEMES.map(item => <button key={item.id} onClick={() => setTheme(item.id)}
+                    className={'flex items-center gap-2 rounded-xl border p-3 text-right text-xs ' + (theme === item.id ? 'border-white/50 bg-white/10' : 'border-white/10 bg-black/5')}>
+                    <span className="h-6 w-6 rounded-full border border-white/30" style={{ background: 'linear-gradient(135deg,' + item.accent + ',' + item.secondary + ')' }}/>
+                    <span className="flex-1">{item.name}</span>
+                    {theme === item.id && <Check size={14}/>}
+                  </button>)}
+                </div>
+              </div>
             </div>
           </div>
         )}
@@ -1601,7 +1793,7 @@ export default function App() {
               </div>
             </div>
             <div className="mt-6 grid gap-4 lg:grid-cols-2">
-              <div className="glass rounded-2xl p-4"><h3 className="mb-3 font-bold">گزارش‌های دریافتی</h3>{reports.length===0?<p className="text-xs muted">گزارش بازی وجود ندارد.</p>:reports.map(r=><div key={r.id} className="panel-row mb-2 p-3"><div className="text-xs font-bold">{r.target_type} · {r.reason}</div><div className="mt-1 text-[10px] muted">{shortDate(r.created_at)} · {r.status}</div><div className="mt-2 flex flex-wrap gap-2">
+              <div className="glass rounded-2xl p-4"><h3 className="mb-3 font-bold">گزارش‌های دریافتی</h3>{reports.length===0?<p className="text-xs muted">گزارش بازی وجود ندارد.</p>:reports.map(r=><div key={r.id} className="panel-row mb-2 p-3"><div className="text-xs font-bold">{r.target_type} · {r.reason}</div><div className="mt-1 text-[10px] muted">{shortDate(r.created_at)} · {r.status}</div>{r.details && <p className="mt-2 text-[10px] leading-6 muted">{r.details}</p>}<div className="mt-2 flex flex-wrap gap-2">
                 <button className="btn-soft text-[10px]" onClick={()=>reviewReport(r.id,'resolved')}>رسیدگی شد</button>
                 <button className="btn-soft text-[10px]" onClick={()=>reviewReport(r.id,'rejected')}>رد گزارش</button>
                 {['private_message','group_message','channel_message','group','channel'].includes(r.target_type) && <button className="btn-danger text-[10px]" onClick={()=>ownerAction('owner_delete_content',{p_target_type:r.target_type,p_target_id:r.target_id},'محتوای گزارش‌شده حذف شد.')}>حذف محتوا</button>}
