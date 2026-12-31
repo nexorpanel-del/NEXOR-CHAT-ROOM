@@ -64,6 +64,8 @@ const db: any = supabase;
 const activeVip = (value?: string | null) => !!value && new Date(value).getTime() > Date.now();
 const activePremium = (value?: string | null) => !!value && new Date(value).getTime() > Date.now();
 const PREMIUM_STICKERS = ['🎯','🔥','⚡','🏆','🦅','🛡️','💥','👑','🚀','💎','😈','☠️'];
+const HEADSHOT_STICKERS = ['🎯💥','🎯⚡','🎯🔥','🎯👑','🎯💎','🎯🏆','🎮🎯','🥶🎯','😈🎯','🦅🎯','☠️🎯','💫🎯'];
+const isPremiumSticker = (value?: string | null) => PREMIUM_STICKERS.includes(value || '') || HEADSHOT_STICKERS.includes(value || '');
 const initials = (name?: string) => (name || 'N').trim().slice(0, 1).toUpperCase();
 const timeLabel = (value?: string) => value ? new Date(value).toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit' }) : '';
 const shortDate = (value?: string) => value ? new Date(value).toLocaleDateString('fa-IR') : '';
@@ -159,6 +161,7 @@ export default function App() {
   const [onlineCount, setOnlineCount] = useState(0);
   const [compose, setCompose] = useState('');
   const [showStickerPicker, setShowStickerPicker] = useState(false);
+  const [stickerPack, setStickerPack] = useState<'nexor' | 'headshot'>('nexor');
   const [file, setFile] = useState<File | null>(null);
   const [sending, setSending] = useState(false);
   const [searchText, setSearchText] = useState('');
@@ -1155,7 +1158,7 @@ export default function App() {
     setSending(true);
     const selected = target;
     const body = compose.trim();
-    if (PREMIUM_STICKERS.includes(body) && !activePremium(profile?.premium_until)) {
+    if (isPremiumSticker(body) && !activePremium(profile?.premium_until)) {
       setToast('ارسال استیکرهای ویژه فقط برای اعضای پرمیوم فعال است.');
       setSending(false);
       return;
@@ -1382,8 +1385,21 @@ export default function App() {
 
   const ownerAction = async (name: string, args: Record<string, any>, success: string) => {
     const { error } = await db.rpc(name, args);
-    if (error) setToast('عملیات مدیریت ناموفق بود: ' + error.message);
-    else { setToast(success); loadAdmin(); }
+    if (error) {
+      setToast('عملیات مدیریت ناموفق بود: ' + error.message);
+      return;
+    }
+    setToast(success);
+    await loadAdmin();
+    if (session?.user.id && args.p_user_id === session.user.id) {
+      const { data: mine, error: mineError } = await db.from('profiles')
+        .select('id,username,display_name,avatar_url,bio,role,is_verified,vip_until,premium_until,is_banned,created_at')
+        .eq('id', session.user.id).maybeSingle();
+      if (!mineError && mine) {
+        setProfile(mine);
+        profileCache.current[mine.id] = mine as Person;
+      }
+    }
   };
 
   const reviewReport = async (reportId: string, status: string) => {
@@ -1654,7 +1670,7 @@ export default function App() {
                   <div className="font-bold text-violet-300">پاسخ به پیام</div>
                   <div className="mt-1 line-clamp-2">{repliedMessage?.body || 'پیام اصلی'}</div>
                 </div>}
-                {message.body && (PREMIUM_STICKERS.includes(message.body) ? <div className="mt-2 text-5xl leading-tight" aria-label="استیکر NEXOR">{message.body}</div> : <p className="mt-2 whitespace-pre-wrap text-xs leading-7 text-slate-100">{message.body}</p>)}
+                {message.body && (isPremiumSticker(message.body) ? <div className="mt-2 text-5xl leading-tight" aria-label="استیکر NEXOR">{message.body}</div> : <p className="mt-2 whitespace-pre-wrap text-xs leading-7 text-slate-100">{message.body}</p>)}
                 {message.attachment_path && <MediaAttachment url={message.attachment_url} type={message.attachment_type}/>}
                 <div className="mt-2 flex items-center gap-3 text-[9px] text-slate-500">
                   {message.edited_at && <span>ویرایش‌شده</span>}
@@ -1702,9 +1718,13 @@ export default function App() {
             <button onClick={() => setReportBotTarget(null)} aria-label="لغو گزارش"><X size={14}/></button>
           </div>}
           {showStickerPicker && <div className="mb-2 rounded-2xl border border-amber-300/20 bg-amber-300/5 p-3">
-            <div className="mb-2 flex items-center justify-between"><b className="text-xs text-amber-200">✦ استیکرهای ویژه NEXOR</b><button className="text-xs muted" onClick={()=>setShowStickerPicker(false)}>بستن</button></div>
-            <div className="grid grid-cols-6 gap-2">{PREMIUM_STICKERS.map(sticker=><button key={sticker} type="button" className="grid h-12 place-items-center rounded-xl border border-amber-200/15 bg-black/20 text-2xl hover:bg-amber-200/10" onClick={()=>{setCompose(sticker);setShowStickerPicker(false);}}>{sticker}</button>)}</div>
-            <p className="mt-2 text-[9px] muted">استیکر را انتخاب کن و سپس ارسال را بزن.</p>
+            <div className="mb-3 flex items-center justify-between"><b className="text-xs text-amber-200">✦ بسته‌های استیکر پرمیوم</b><button className="text-xs muted" onClick={()=>setShowStickerPicker(false)}>بستن</button></div>
+            <div className="mb-3 grid grid-cols-2 gap-2">
+              <button type="button" onClick={()=>setStickerPack('nexor')} className={'rounded-xl border px-3 py-2 text-[11px] '+(stickerPack==='nexor'?'border-amber-200/40 bg-amber-200/15 text-amber-100':'border-white/10 bg-black/20 muted')}>✦ استیکرهای NEXOR</button>
+              <button type="button" onClick={()=>setStickerPack('headshot')} className={'rounded-xl border px-3 py-2 text-[11px] '+(stickerPack==='headshot'?'border-rose-300/40 bg-rose-500/15 text-rose-100':'border-white/10 bg-black/20 muted')}>🎯 بسته هدشات</button>
+            </div>
+            <div className="grid grid-cols-4 gap-2 sm:grid-cols-6">{(stickerPack==='headshot'?HEADSHOT_STICKERS:PREMIUM_STICKERS).map(sticker=><button key={sticker} type="button" className="grid h-14 place-items-center rounded-xl border border-amber-200/15 bg-black/20 text-2xl hover:bg-amber-200/10" onClick={()=>{setCompose(sticker);setShowStickerPicker(false);}}>{sticker}</button>)}</div>
+            <p className="mt-2 text-[9px] muted">این دو بسته فقط برای اعضای پرمیوم فعال‌اند؛ استیکر را انتخاب کن و سپس ارسال را بزن.</p>
           </div>}
           <div className="flex items-end gap-2 rounded-2xl border border-violet-300/15 bg-[#151528] p-2">
             <label className="grid h-10 w-10 flex-shrink-0 cursor-pointer place-items-center rounded-xl text-slate-400 hover:bg-white/5 hover:text-violet-200" title="افزودن تصویر یا فایل">
@@ -1822,6 +1842,25 @@ export default function App() {
             <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-5">
               {Object.entries({users:'کاربران',active:'آنلاین',groups:'گروه‌ها',channels:'کانال‌ها',dms:'گفتگوهای خصوصی'}).map(([key,title])=><div key={key} className="glass rounded-2xl p-4"><div className="text-2xl font-black text-violet-200">{adminStats[key]||0}</div><div className="mt-1 text-[10px] muted">{title}</div></div>)}
             </div>
+            <section className="mb-6 overflow-hidden rounded-2xl border border-sky-300/20 bg-gradient-to-br from-sky-500/10 via-[#171528] to-amber-400/10 p-4 sm:p-5">
+              <div className="mb-4 flex flex-wrap items-center gap-3">
+                <div className="grid h-11 w-11 place-items-center rounded-xl border border-sky-200/25 bg-sky-300/10 text-xl text-sky-200"><ShieldCheck size={22}/></div>
+                <div className="min-w-0 flex-1"><h3 className="font-bold text-sky-100">امتیازات حساب مالک</h3><p className="mt-1 text-[10px] muted">مدیریت تیک آبی و VIP برای حساب خودت</p></div>
+                <span className="rounded-lg border border-amber-200/20 bg-amber-200/10 px-2 py-1 text-[9px] text-amber-100">OWNER</span>
+              </div>
+              {profile && session && <div className="flex flex-wrap items-center gap-3 rounded-xl border border-white/10 bg-black/20 p-3">
+                <Avatar person={profile} size={44}/>
+                <div className="min-w-0 flex-1">
+                  <div className="truncate text-xs font-bold">{profile.display_name || profile.username}</div>
+                  <div className="mt-1 text-[10px] muted">@{profile.username}</div>
+                  <div className="mt-2"><UserBadges person={profile}/></div>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <button className="btn-soft flex items-center gap-1 text-[10px]" onClick={()=>ownerAction('owner_set_verified',{p_user_id:session.user.id,p_verified:!profile.is_verified,p_note:'Owner self-service'},profile.is_verified?'تیک آبی حساب مالک برداشته شد.':'تیک آبی به حساب مالک داده شد.')}><BadgeCheck size={13}/>{profile.is_verified?'برداشتن تیک آبی':'گرفتن تیک آبی'}</button>
+                  <button className="btn-soft flex items-center gap-1 text-[10px]" onClick={()=>{const days=window.prompt('چند روز VIP برای حساب مالک فعال شود؟','30');if(days===null)return;const n=Number(days);if(!Number.isInteger(n)||n<1||n>3650){setToast('مدت VIP باید بین ۱ تا ۳۶۵۰ روز باشد.');return;}ownerAction('owner_set_vip',{p_user_id:session.user.id,p_days:n},'VIP حساب مالک به مدت '+n+' روز فعال شد.');}}><Crown size={13}/>گرفتن / تمدید VIP</button>
+                </div>
+              </div>}
+            </section>
             <section className="mb-6 overflow-hidden rounded-2xl border border-amber-300/20 bg-gradient-to-br from-amber-400/10 via-[#171528] to-violet-500/10 p-4 sm:p-5">
               <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-3"><div className="grid h-11 w-11 place-items-center rounded-xl border border-amber-200/25 bg-amber-300/10 text-xl text-amber-200">✦</div><div><h3 className="font-bold text-amber-100">مدیریت عضویت پرمیوم</h3><p className="mt-1 text-[10px] muted">فعال‌سازی، تمدید و لغو اشتراک کاربران</p></div></div>
