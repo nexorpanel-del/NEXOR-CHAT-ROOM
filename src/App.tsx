@@ -205,12 +205,20 @@ export default function App() {
         (groupRecentRows.data || []).forEach((message: any) => {
           if (!latestByGroup[message.group_id]) latestByGroup[message.group_id] = message;
         });
-        setGroups((groupRows.data || []).map((group: any) => ({
-          ...group,
-          membership: membershipMap[group.id] || null,
-          last_message: latestByGroup[group.id] || null,
-          last_activity_at: latestByGroup[group.id]?.created_at || group.created_at
-        })));
+        setGroups(current => {
+          const previousById: Record<string, any> = {};
+          current.forEach(group => { previousById[group.id] = group; });
+          return (groupRows.data || []).map((group: any) => {
+            const previous = previousById[group.id];
+            const latest = latestByGroup[group.id] || previous?.last_message || null;
+            return {
+              ...group,
+              membership: membershipMap[group.id] || null,
+              last_message: latest,
+              last_activity_at: latest?.created_at || previous?.last_activity_at || group.created_at
+            };
+          });
+        });
       } else console.warn('NEXOR groups were kept from local cache:', memberRows.error || groupRows.error);
 
       if (!channelRows.error && !channelMembers.error) {
@@ -220,12 +228,20 @@ export default function App() {
         (channelRecentRows.data || []).forEach((message: any) => {
           if (!latestByChannel[message.channel_id]) latestByChannel[message.channel_id] = message;
         });
-        setChannels((channelRows.data || []).map((channel: any) => ({
-          ...channel,
-          membership: membershipMap[channel.id] || null,
-          last_message: latestByChannel[channel.id] || null,
-          last_activity_at: latestByChannel[channel.id]?.created_at || channel.created_at
-        })));
+        setChannels(current => {
+          const previousById: Record<string, any> = {};
+          current.forEach(channel => { previousById[channel.id] = channel; });
+          return (channelRows.data || []).map((channel: any) => {
+            const previous = previousById[channel.id];
+            const latest = latestByChannel[channel.id] || previous?.last_message || null;
+            return {
+              ...channel,
+              membership: membershipMap[channel.id] || null,
+              last_message: latest,
+              last_activity_at: latest?.created_at || previous?.last_activity_at || channel.created_at
+            };
+          });
+        });
       } else console.warn('NEXOR channels were kept from local cache:', channelRows.error || channelMembers.error);
 
       if (!noticeRows.error) setAnnouncements(noticeRows.data || []);
@@ -284,13 +300,14 @@ export default function App() {
 
       const items = conversations.map((conversation: any) => {
         const peerId = conversation.participant_a === userId ? conversation.participant_b : conversation.participant_a;
-        const lastMessage = lastMessageMap[conversation.id] || null;
+        const previous = dms.find((item: any) => item.id === conversation.id);
+        const lastMessage = lastMessageMap[conversation.id] || previous?.last_message || null;
         return {
           ...conversation,
           peerId,
-          peer: peopleMap[peerId] || null,
+          peer: peopleMap[peerId] || previous?.peer || { id: peerId, username: 'user' },
           last_message: lastMessage,
-          unread: unreadMap[conversation.id] || 0
+          unread: recentResult.error ? Number(previous?.unread || 0) : (unreadMap[conversation.id] || 0)
         };
       });
       setDms(items);
