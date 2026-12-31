@@ -1822,6 +1822,22 @@ export default function App() {
             <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-5">
               {Object.entries({users:'کاربران',active:'آنلاین',groups:'گروه‌ها',channels:'کانال‌ها',dms:'گفتگوهای خصوصی'}).map(([key,title])=><div key={key} className="glass rounded-2xl p-4"><div className="text-2xl font-black text-violet-200">{adminStats[key]||0}</div><div className="mt-1 text-[10px] muted">{title}</div></div>)}
             </div>
+            <section className="mb-6 overflow-hidden rounded-2xl border border-amber-300/20 bg-gradient-to-br from-amber-400/10 via-[#171528] to-violet-500/10 p-4 sm:p-5">
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-3"><div className="grid h-11 w-11 place-items-center rounded-xl border border-amber-200/25 bg-amber-300/10 text-xl text-amber-200">✦</div><div><h3 className="font-bold text-amber-100">مدیریت عضویت پرمیوم</h3><p className="mt-1 text-[10px] muted">فعال‌سازی، تمدید و لغو اشتراک کاربران</p></div></div>
+                <div className="rounded-xl border border-amber-200/20 bg-black/20 px-3 py-2 text-center"><div className="text-xl font-black text-amber-200">{adminUsers.filter(p=>activePremium(p.premium_until)).length}</div><div className="text-[9px] muted">پرمیوم فعال</div></div>
+              </div>
+              <div className="mb-3 text-[11px] font-semibold text-slate-300">کاربران دارای پرمیوم</div>
+              <div className="space-y-2">
+                {adminUsers.filter(p=>activePremium(p.premium_until)).length===0 ? <div className="rounded-xl border border-dashed border-white/10 p-4 text-center text-xs muted">فعلاً هیچ کاربری پرمیوم فعال ندارد.</div> : adminUsers.filter(p=>activePremium(p.premium_until)).map(p=><div key={p.id} className="flex flex-wrap items-center gap-3 rounded-xl border border-amber-200/10 bg-black/15 p-3">
+                  <Avatar person={p} size={35}/>
+                  <div className="min-w-0 flex-1"><div className="truncate text-xs font-bold">{p.display_name||p.username} <span className="muted">@{p.username}</span></div><div className="mt-1 text-[10px] text-amber-200">✦ تا {new Date(p.premium_until!).toLocaleDateString('fa-IR')}</div></div>
+                  <button className="btn-soft text-[10px]" onClick={()=>{const days=window.prompt('چند روز به پرمیوم اضافه شود؟','30');if(days===null)return;const n=Number(days);if(!Number.isInteger(n)||n<1||n>3650){setToast('عدد باید بین ۱ تا ۳۶۵۰ باشد.');return;}ownerAction('owner_set_premium',{p_user_id:p.id,p_days:n},'پرمیوم تمدید شد.');}}>تمدید</button>
+                  <button className="btn-danger text-[10px]" onClick={()=>{if(window.confirm('پرمیوم این کاربر لغو شود؟'))ownerAction('owner_set_premium',{p_user_id:p.id,p_days:0},'پرمیوم کاربر لغو شد.');}}>لغو</button>
+                </div>)}
+              </div>
+              <p className="mt-3 text-[10px] muted">برای اعطای پرمیوم به کاربر جدید، در بخش مدیریت کاربران، دکمه «پرمیوم» کنار نام او را بزن.</p>
+            </section>
             <div className="glass rounded-2xl p-4">
               <div className="mb-3 flex flex-wrap items-center justify-between gap-3"><h3 className="font-bold">مدیریت کاربران</h3><input className="input max-w-xs" value={adminQuery} onChange={e=>setAdminQuery(e.target.value)} placeholder="جستجوی کاربر…"/></div>
               <div className="space-y-2">
