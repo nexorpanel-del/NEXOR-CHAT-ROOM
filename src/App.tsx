@@ -404,7 +404,7 @@ export default function App() {
 
     let messageQuery = db.from(table).select('*').eq(column, selected.id).is('deleted_at', null);
     if (mode === 'delta' && cursor) {
-      messageQuery = messageQuery.gt('created_at', cursor).order('created_at', { ascending: true }).limit(100);
+      messageQuery = messageQuery.gte('created_at', cursor).order('created_at', { ascending: true }).limit(100);
     } else {
       messageQuery = messageQuery.order('created_at', { ascending: false }).limit(250);
     }
@@ -427,8 +427,10 @@ export default function App() {
       ? new Set(existing.map((message: ChatMessage) => message.id))
       : (messageSeenIdsRef.current[key] || new Set<string>());
     const newRows = rows.filter((message: any) => !knownIds.has(message.id));
+    if (mode === 'delta' && newRows.length === 0) return;
+    const rowsToEnrich = mode === 'initial' ? rows : newRows;
     const senderIds: string[] = Array.from(new Set<string>(
-      rows.map((message: any) => String(message.sender_id || '')).filter((id: string) => id.length > 0)
+      rowsToEnrich.map((message: any) => String(message.sender_id || '')).filter((id: string) => id.length > 0)
     )).filter((id: string) => !profileCache.current[id]);
     const attachmentPaths = Array.from(new Set(newRows.map((message: any) => message.attachment_path).filter(Boolean)));
     const [peopleResult, signedResult] = await Promise.all([
@@ -445,7 +447,7 @@ export default function App() {
       if (item.path && item.signedUrl) signedMap[item.path] = item.signedUrl;
     });
     const peerLastReadAt = peerResult.data?.last_read_at || null;
-    const enriched = rows.map((message: any) => ({
+    const enriched = rowsToEnrich.map((message: any) => ({
       ...message,
       profile: profileCache.current[message.sender_id] || null,
       attachment_url: message.attachment_path ? signedMap[message.attachment_path] || message.attachment_url || null : null,
