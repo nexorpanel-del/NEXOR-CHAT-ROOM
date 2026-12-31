@@ -1,183 +1,116 @@
-# NEXOR CHAT ROOM — Android / Sketchware Pro connection
+# NEXOR CHAT — Sketchware Pro / Android Java 7
 
-The website and Android app use the **same Supabase project**, so a person signs in with the same email and password on both. Messages, rooms, profile badges and VIP expiry are shared.
+The website and Android client use the same Supabase project and the same Auth users, PostgreSQL tables, RLS policies and Realtime publication.
 
-## Project connection values
+## Connection
 
-- Supabase URL: `https://xupptsvdkrwzggptsqlv.supabase.co`
-- Publishable key: use the project's public publishable key in the Android app.
-- Never put a `service_role` or secret key in an APK, Java source, website, or GitHub repository.
+- Supabase URL: https://xupptsvdkrwzggptsqlv.supabase.co
+- Public publishable key: the constant NexorApi.PUBLISHABLE_KEY in android/NexorApi.java
+- Never put a service_role, secret key, database password or SMS-provider secret in an APK.
 
-## Android permission
+## Supabase SMS setup
 
-Add this inside the manifest's `<manifest>` element:
+Real SMS delivery needs the Phone provider enabled in Supabase Auth and credentials from a supported SMS gateway. Without that provider setup, requestPhoneOtp correctly returns an Auth error; it does not display a fake code.
 
-```xml
-<uses-permission android:name="android.permission.INTERNET" />
-```
+In Supabase Dashboard:
+1. Authentication → Sign In / Providers → Phone: enable phone sign-in.
+2. Add and verify the SMS provider credentials.
+3. Configure OTP expiry, resend interval, country restrictions and rate limits.
+4. Test using a phone number that you control.
 
-## REST API flow (Java 7 compatible)
+Phone numbers must use E.164 international format, e.g. +994501234567.
 
-This approach uses Android's built-in `HttpURLConnection` and `org.json`; it does not require Kotlin or Java 8 lambdas. Put network calls on a background thread / AsyncTask, never directly on the UI thread.
+## Add to Sketchware Pro
 
-Copy [`android/NexorApi.java`](../android/NexorApi.java) and [`android/NexorRealtime.java`](../android/NexorRealtime.java) into your app's Java source package (add your package declaration if required).
+1. Add INTERNET permission in AndroidManifest:
+   ```xml
+   <uses-permission android:name="android.permission.INTERNET" />
+   ```
+2. Copy android/NexorApi.java into the app's Java source package. Add your own package ...; line at the top if your project uses a package.
+3. Copy android/NexorRealtime.java into the same package.
+4. Add OkHttp 3.14.9: com.squareup.okhttp3:okhttp:3.14.9. Its dependency includes Okio; do not add a second conflicting Okio version.
+5. Run every HTTP/storage method off the UI thread, e.g. in AsyncTask or a worker thread. Update views on the UI thread after the result returns.
 
-Java helper files: [NexorApi.java](../android/NexorApi.java) · [NexorRealtime.java](../android/NexorRealtime.java).
+The helper uses ordinary Java 7 syntax; it does not require lambdas.
 
-For Realtime, add the OkHttp 3.14.9 library to the Android project (`com.squareup.okhttp3:okhttp:3.14.9`). The Realtime class uses the Phoenix heartbeat protocol and listens to Postgres changes.
-
-
+## Phone OTP flow
 
 ```java
-import java.io.*;
-import java.net.*;
-import org.json.*;
+// Step 1: send a real SMS OTP. Call from a worker thread.
+JSONObject sent = NexorApi.requestPhoneOtp("+994501234567", "nexor_user");
 
-public class NexorApi {
-    public static final String URL = "https://xupptsvdkrwzggptsqlv.supabase.co";
-    // Public publishable key only. It is not a user password.
-    public static final String KEY = "PASTE_SUPABASE_PUBLISHABLE_KEY";
-    public static String accessToken = "";
+// Step 2: after the user enters the 6-digit code:
+JSONObject verified = NexorApi.verifyPhoneOtp("+994501234567", "123456");
 
-    private static JSONObject request(String method, String path, JSONObject body) throws Exception {
-        URL url = new URL(URL + path);
-        HttpURLConnection c = (HttpURLConnection) url.openConnection();
-        c.setRequestMethod(method);
-        c.setConnectTimeout(15000);
-        c.setReadTimeout(20000);
-        c.setRequestProperty("apikey", KEY);
-        c.setRequestProperty("Accept", "application/json");
-        c.setRequestProperty("Content-Type", "application/json");
-        if (accessToken != null && accessToken.length() > 0) {
-            c.setRequestProperty("Authorization", "Bearer " + accessToken);
-        } else {
-            c.setRequestProperty("Authorization", "Bearer " + KEY);
-        }
-        if (body != null) {
-            c.setDoOutput(true);
-            OutputStream os = c.getOutputStream();
-            os.write(body.toString().getBytes("UTF-8"));
-            os.flush();
-            os.close();
-        }
-        int status = c.getResponseCode();
-        InputStream is = status >= 200 && status < 300 ? c.getInputStream() : c.getErrorStream();
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
-        byte[] buffer = new byte[4096];
-        int n;
-        while ((n = is.read(buffer)) != -1) out.write(buffer, 0, n);
-        is.close();
-        String response = new String(out.toByteArray(), "UTF-8");
-        c.disconnect();
-        if (status < 200 || status >= 300) throw new Exception("HTTP " + status + ": " + response);
-        if (response.startsWith("[")) {
-            JSONObject wrapper = new JSONObject();
-            wrapper.put("rows", new JSONArray(response));
-            return wrapper;
-        }
-        if (response.length() == 0) return new JSONObject();
-        return new JSONObject(response);
-    }
+// Step 3: persist the returned tokens encrypted with Android Keystore.
+NexorApi.saveSession(getApplicationContext());
 
-    // Create a profile and auth account using the same signup as the website.
-    public static JSONObject signUp(String email, String password, String username) throws Exception {
-        JSONObject data = new JSONObject();
-        data.put("email", email);
-        data.put("password", password);
-        JSONObject userData = new JSONObject();
-        userData.put("username", username);
-        JSONObject options = new JSONObject();
-        options.put("data", userData);
-        data.put("data", userData);
-        JSONObject result = request("POST", "/auth/v1/signup", data);
-        if (result.has("access_token")) accessToken = result.getString("access_token");
-        return result;
-    }
+// Step 4: read the current profile.
+JSONArray rows = NexorApi.getMyProfile();
+```
 
-    // Sign in with the SAME email/password used on the website.
-    public static JSONObject signIn(String email, String password) throws Exception {
-        JSONObject data = new JSONObject();
-        data.put("email", email);
-        data.put("password", password);
-        JSONObject result = request("POST", "/auth/v1/token?grant_type=password", data);
-        accessToken = result.getString("access_token");
-        return result;
-    }
-
-    public static JSONArray getMyProfile(String userId) throws Exception {
-        String path = "/rest/v1/profiles?id=eq." + URLEncoder.encode(userId, "UTF-8")
-            + "&select=id,username,role,is_verified,vip_until,is_banned";
-        return request("GET", path, null).getJSONArray("rows");
-    }
-
-    public static JSONArray getRooms() throws Exception {
-        String path = "/rest/v1/chat_rooms?select=id,slug,title,description,is_public&order=created_at.asc";
-        return request("GET", path, null).getJSONArray("rows");
-    }
-
-    public static JSONArray getMessages(String roomId) throws Exception {
-        String path = "/rest/v1/messages?room_id=eq." + URLEncoder.encode(roomId, "UTF-8")
-            + "&deleted_at=is.null&select=id,room_id,user_id,body,reply_to,created_at,edited_at"
-            + "&order=created_at.asc&limit=100";
-        return request("GET", path, null).getJSONArray("rows");
-    }
-
-    public static void sendMessage(String roomId, String userId, String message) throws Exception {
-        JSONObject data = new JSONObject();
-        data.put("room_id", roomId);
-        data.put("user_id", userId);
-        data.put("body", message);
-        URL url = new URL(URL + "/rest/v1/messages");
-        HttpURLConnection c = (HttpURLConnection) url.openConnection();
-        c.setRequestMethod("POST");
-        c.setConnectTimeout(15000);
-        c.setReadTimeout(20000);
-        c.setDoOutput(true);
-        c.setRequestProperty("apikey", KEY);
-        c.setRequestProperty("Authorization", "Bearer " + accessToken);
-        c.setRequestProperty("Content-Type", "application/json");
-        c.setRequestProperty("Prefer", "return=minimal");
-        OutputStream os = c.getOutputStream();
-        os.write(data.toString().getBytes("UTF-8"));
-        os.flush();
-        os.close();
-        int status = c.getResponseCode();
-        if (status < 200 || status >= 300) {
-            InputStream es = c.getErrorStream();
-            ByteArrayOutputStream out = new ByteArrayOutputStream();
-            byte[] b = new byte[2048];
-            int n;
-            while ((n = es.read(b)) != -1) out.write(b, 0, n);
-            es.close();
-            throw new Exception("HTTP " + status + ": " + new String(out.toByteArray(), "UTF-8"));
-        }
-        c.disconnect();
-    }
+To restore a saved session on app start:
+```java
+boolean restored = NexorApi.restoreSession(getApplicationContext());
+if (restored) {
+    // Load profile and start the Realtime subscriptions.
 }
 ```
 
-## Calling it from Sketchware Pro
+The helper encrypts access/refresh tokens using AES-GCM with a non-exportable Android Keystore key on Android 6.0+. If secure restoration fails, send the user through OTP sign-in again. On logout call NexorApi.signOut() and NexorApi.clearSavedSession(context).
 
-Run these methods in a background task (for example, AsyncTask). On successful login:
+## Shared database methods
 
-1. For a new user call `NexorApi.signUp(email, password, username)`; for an existing user call `NexorApi.signIn(email, password)`. If email confirmation is enabled in the Supabase dashboard, the user must confirm before receiving a session.
-2. Read `user.id` from the returned JSON object and save the `access_token` only in the app's private session state.
-3. Call `getMyProfile(userId)` to read username, role, blue verification and `vip_until`.
-4. Call `getRooms()`, then `getMessages(roomId)`.
-5. Call `sendMessage(roomId, userId, message)` to send a message.
-6. Refresh messages periodically, or add a Realtime WebSocket client later for instant updates.
+The current NexorApi.java contains Java 7 methods for:
+- Auth: requestPhoneOtp, verifyPhoneOtp, refreshSession, signOut
+- Session: saveSession, restoreSession, clearSavedSession
+- Profiles/search: getMyProfile, searchUsers, updateProfile
+- Private chat: getPrivateConversations, createPrivateConversation, getPrivateMessages, sendPrivateMessage
+- Groups: getGroups, createGroup, joinPublicGroup, getGroupMessages, sendGroupMessage
+- Channels: getChannels, createChannel, joinPublicChannel, getChannelMessages, sendChannelPost
+- Invites: createInvitation, acceptInvitation
+- Media/presence: uploadFile, upsertOnlinePresence
 
-The same account and database are used by the site and app. Do not create a second user table or a separate VIP list.
+For private media, use these exact object-path formats so the Storage RLS policies can verify membership:
+- DM: dm/CONVERSATION_UUID/USER_UUID/file.ext
+- Group: groups/GROUP_UUID/USER_UUID/file.ext
+- Channel: channels/CHANNEL_UUID/USER_UUID/file.ext
 
-## VIP behavior and security
+Avatar objects use nexor-avatars/USER_UUID/avatar.ext. The avatar bucket is public; never upload private attachments to it.
 
-- The owner grants or revokes VIP from the website's owner panel.
-- VIP lasts 30 days per grant in the current owner-panel button; the expiry is stored in `profiles.vip_until`.
-- The website shows the gold VIP badge and gold VIP message treatment.
-- Active VIP users can see and write in the private `VIP LOUNGE`; normal members cannot read or send messages there. This is enforced by database RLS, not just by hiding a button.
-- The app should use the same `vip_until` value to display the VIP badge. The database remains the authority, so changing local app values cannot unlock the VIP room.
-- Expired VIP is naturally denied by the database check. No manual cleanup is required.
+## Live updates with Realtime
 
-## Important limits
+NexorRealtime.java subscribes to a public table/filter through the Supabase Realtime WebSocket protocol. It requires the current authenticated access token in NexorApi.accessToken.
 
-The Android source now includes a Supabase Realtime WebSocket client for live Postgres change events, plus profile helpers for the verified badge and VIP membership card. You still need to add the OkHttp dependency in Sketchware Pro and wire the listener callbacks to your app's message adapter/UI. Image/file upload, stickers, push notifications and in-app VIP purchase are separate features and are not included.
+Example:
+```java
+NexorRealtime dmLive = new NexorRealtime(
+    "private_messages",
+    "conversation_id=eq." + conversationId,
+    new NexorRealtime.EventListener() {
+        public void onEvent(String event, JSONObject payload) {
+            // Parse the change payload and update the Android UI on the main thread.
+        }
+        public void onStatus(String status) {
+            android.util.Log.d("NEXOR", status);
+        }
+    }
+);
+dmLive.connect();
+
+// When leaving the conversation:
+dmLive.close();
+```
+
+Use one subscription per active table/filter. For group chat subscribe to group_messages with group_id=eq.UUID; for channels use channel_messages with channel_id=eq.UUID. Reconnect after token refresh or network loss. For long-running production deployments, add reconnection/backoff and refresh the JWT before re-subscribing.
+
+## Security
+
+- The APK contains only the public publishable key. Authenticated requests send the current user's JWT.
+- Private message and private group/channel reads are enforced by RLS, not local UI state.
+- A client cannot grant itself verification, VIP or owner privileges; owner actions are checked in secure SQL RPCs.
+- Never use a hardcoded owner UID or trust a local isAdmin boolean for server authorization.
+
+## What this helper does not do by itself
+
+The bridge provides authenticated REST operations and a Realtime event callback. Your Sketchware screen still needs to wire the callbacks to message adapters, profile views, image picker, loading states and reconnect handling. Push notifications, calls, end-to-end encryption and a full Android UI are separate implementations.
