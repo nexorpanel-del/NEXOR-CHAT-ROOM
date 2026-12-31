@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Session } from '@supabase/supabase-js';
 import {
   BadgeCheck, Ban, Bell, Check, CheckCheck, ChevronLeft, Copy, Crown, Hash, Image as ImageIcon,
-  Bot, Home, Link2, LogOut, MessageCircle, MoreVertical, Palette, Plus, Radio, Reply, Search, Send, Settings, Shield, ShieldCheck, Smile, UserRound, Users, X
+  Bot, Home, Link2, Lock, LogOut, MessageCircle, MoreVertical, Palette, Plus, Radio, Reply, Search, Send, Settings, Shield, ShieldCheck, Smile, UserRound, Users, X
 } from 'lucide-react';
 import { supabase } from './lib/supabase';
 
@@ -17,6 +17,10 @@ type Target = {
   joined?: boolean;
   role?: string;
   externalLink?: string | null;
+  slug?: string;
+  description?: string;
+  avatarPath?: string | null;
+  allowComments?: boolean;
 };
 type Person = {
   id: string;
@@ -194,6 +198,14 @@ function Avatar({ person, size = 42 }: { person?: Partial<Person> | null; size?:
   </div>;
 }
 
+function SpaceAvatar({ path, kind, size = 42 }: { path?: string | null; kind: 'group' | 'channel'; size?: number }) {
+  const Icon = kind === 'group' ? Users : Radio;
+  const url = path ? supabase.storage.from('nexor-avatars').getPublicUrl(path).data.publicUrl : '';
+  return <div className="grid flex-shrink-0 place-items-center overflow-hidden rounded-2xl border border-white/10 bg-violet-500/10 text-violet-200" style={{width:size,height:size}}>
+    {url ? <img src={url} alt="" className="h-full w-full object-cover" /> : <Icon size={Math.max(16,size*.46)} />}
+  </div>;
+}
+
 function UserBadges({ person }: { person?: Partial<Person> | null }) {
   if (!person) return null;
   return <span className="inline-flex flex-wrap items-center gap-1">
@@ -259,6 +271,15 @@ export default function App() {
   const [adminChannels, setAdminChannels] = useState<any[]>([]);
   const [spaceMembers, setSpaceMembers] = useState<any[]>([]);
   const [showMembers, setShowMembers] = useState(false);
+  const [spaceEditorOpen, setSpaceEditorOpen] = useState(false);
+  const [spaceEditorName, setSpaceEditorName] = useState('');
+  const [spaceEditorSlug, setSpaceEditorSlug] = useState('');
+  const [spaceEditorDescription, setSpaceEditorDescription] = useState('');
+  const [spaceEditorLink, setSpaceEditorLink] = useState('');
+  const [spaceEditorPublic, setSpaceEditorPublic] = useState(true);
+  const [spaceEditorComments, setSpaceEditorComments] = useState(true);
+  const [spaceAvatarFile, setSpaceAvatarFile] = useState<File | null>(null);
+  const [spaceSaving, setSpaceSaving] = useState(false);
   const [publicProfile, setPublicProfile] = useState<Person | null>(null);
   const [adminQuery, setAdminQuery] = useState('');
   const messageEnd = useRef<HTMLDivElement | null>(null);
@@ -301,8 +322,8 @@ export default function App() {
     try {
       const [memberRows, groupRows, channelRows, convRows, channelMembers, noticeRows, groupRecentRows, channelRecentRows] = await Promise.all([
         db.from('group_members').select('group_id,role,last_read_at').eq('user_id', userId),
-        db.from('groups').select('id,name,slug,description,is_public,owner_id,external_link,created_at').order('created_at', { ascending: false }).limit(100),
-        db.from('channels').select('id,name,slug,description,is_public,owner_id,external_link,created_at').order('created_at', { ascending: false }).limit(100),
+        db.from('groups').select('id,name,slug,description,is_public,owner_id,external_link,avatar_path,created_at').order('created_at', { ascending: false }).limit(100),
+        db.from('channels').select('id,name,slug,description,is_public,owner_id,external_link,avatar_path,allow_comments,created_at').order('created_at', { ascending: false }).limit(100),
         db.from('conversation_members').select('conversation_id,last_read_at').eq('user_id', userId),
         db.from('channel_members').select('channel_id,role,last_read_at').eq('user_id', userId),
         db.from('announcements').select('id,title,body,created_at').eq('is_published', true).order('created_at', { ascending: false }).limit(5),
@@ -1135,8 +1156,8 @@ export default function App() {
       const [byUsername, byName, groupRows, channelRows] = await Promise.all([
         db.from('profiles').select('id,username,display_name,avatar_url,bio,is_verified,vip_until,premium_until,role').ilike('username', '%' + safe + '%').limit(25),
         db.from('profiles').select('id,username,display_name,avatar_url,bio,is_verified,vip_until,premium_until,role').ilike('display_name', '%' + safe + '%').limit(25),
-        db.from('groups').select('id,name,slug,description,is_public,owner_id,external_link').eq('is_public', true).ilike('name', '%' + safe + '%').limit(20),
-        db.from('channels').select('id,name,slug,description,is_public,owner_id,external_link').eq('is_public', true).ilike('name', '%' + safe + '%').limit(20)
+        db.from('groups').select('id,name,slug,description,is_public,owner_id,external_link,avatar_path').eq('is_public', true).ilike('name', '%' + safe + '%').limit(20),
+        db.from('channels').select('id,name,slug,description,is_public,owner_id,external_link,avatar_path,allow_comments').eq('is_public', true).ilike('name', '%' + safe + '%').limit(20)
       ]);
       const firstError = byUsername.error || byName.error || groupRows.error || channelRows.error;
       if (firstError) throw firstError;
@@ -1229,6 +1250,10 @@ export default function App() {
     if (!textToSend && !file) return;
     if (target.kind === 'channel' && !['owner','admin'].includes(target.role || '')) {
       setToast('فقط مدیران کانال اجازه انتشار پست دارند.');
+      return;
+    }
+    if (file && !activePremium(profile?.premium_until)) {
+      setToast('ارسال عکس و فایل فقط برای کاربران پرمیوم فعال است.');
       return;
     }
     setSending(true);
@@ -1387,6 +1412,91 @@ export default function App() {
     if (target.kind === 'group') setGroups(items => items.map(item => item.id === target.id ? { ...item, external_link: link } : item));
     else setChannels(items => items.map(item => item.id === target.id ? { ...item, external_link: link } : item));
     setToast(link ? 'لینک گروه/کانال ذخیره شد.' : 'لینک حذف شد.');
+  };
+
+  const openSpaceEditor = () => {
+    if (!target || target.kind === 'dm' || !['owner','admin'].includes(target.role || '')) {
+      setToast('فقط مالک یا مدیر همین فضا می‌تواند مشخصات آن را ویرایش کند.');
+      return;
+    }
+    const item = target.kind === 'group'
+      ? groups.find((row: any) => row.id === target.id)
+      : channels.find((row: any) => row.id === target.id);
+    if (!item) { setToast('اطلاعات فضا پیدا نشد؛ فهرست را تازه‌سازی کن.'); return; }
+    setSpaceEditorName(item.name || target.title || '');
+    setSpaceEditorSlug(item.slug || '');
+    setSpaceEditorDescription(item.description || '');
+    setSpaceEditorLink(item.external_link || '');
+    setSpaceEditorPublic(!!item.is_public);
+    setSpaceEditorComments(target.kind === 'channel' ? item.allow_comments !== false : true);
+    setSpaceAvatarFile(null);
+    setSpaceEditorOpen(true);
+  };
+
+  const saveSpaceEditor = async () => {
+    if (!target || target.kind === 'dm' || !session || !['owner','admin'].includes(target.role || '')) return;
+    const name = spaceEditorName.trim();
+    const slug = spaceEditorSlug.trim().toLowerCase();
+    const description = spaceEditorDescription.trim();
+    if (name.length < 2 || name.length > 60) { setToast('نام گپ یا کانال باید بین ۲ تا ۶۰ نویسه باشد.'); return; }
+    if (!/^[a-z0-9_-]{3,48}$/.test(slug)) { setToast('شناسه باید ۳ تا ۴۸ حرف انگلیسی، عدد، خط تیره یا زیرخط باشد.'); return; }
+    if (description.length > 500) { setToast('توضیحات حداکثر ۵۰۰ نویسه باشد.'); return; }
+    let externalLink: string | null = null;
+    if (spaceEditorLink.trim()) {
+      try {
+        const parsed = new URL(spaceEditorLink.trim());
+        if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') throw new Error('protocol');
+        externalLink = parsed.toString();
+      } catch { setToast('لینک بیرونی معتبر نیست؛ از https:// یا http:// استفاده کن.'); return; }
+    }
+    setSpaceSaving(true);
+    let uploadedAvatarPath: string | null = null;
+    try {
+      const table = target.kind === 'group' ? 'groups' : 'channels';
+      const duplicate = await db.from(table).select('id').eq('slug', slug).neq('id', target.id).maybeSingle();
+      if (duplicate.error) throw duplicate.error;
+      if (duplicate.data) { setToast('این شناسه قبلاً برای یک فضا ثبت شده است.'); return; }
+
+      let avatarPath: string | null | undefined;
+      if (spaceAvatarFile) {
+        const allowed = ['image/jpeg','image/png','image/webp','image/gif'];
+        if (!allowed.includes(spaceAvatarFile.type)) throw new Error('فرمت تصویر باید JPG، PNG، WEBP یا GIF باشد.');
+        if (spaceAvatarFile.size > 10 * 1024 * 1024) throw new Error('حجم تصویر حداکثر ۱۰ مگابایت باشد.');
+        const ext = spaceAvatarFile.type === 'image/jpeg' ? 'jpg' : spaceAvatarFile.type.split('/')[1];
+        uploadedAvatarPath = session.user.id + '/space-' + target.kind + '-' + target.id + '-' + Date.now() + '.' + ext;
+        const upload = await db.storage.from('nexor-avatars').upload(uploadedAvatarPath, spaceAvatarFile, {
+          upsert: false, contentType: spaceAvatarFile.type
+        });
+        if (upload.error) throw upload.error;
+        avatarPath = uploadedAvatarPath;
+      }
+
+      const payload: any = {
+        name, slug, description, is_public: spaceEditorPublic,
+        external_link: externalLink, updated_at: new Date().toISOString()
+      };
+      if (avatarPath !== undefined) payload.avatar_path = avatarPath;
+      if (target.kind === 'channel') payload.allow_comments = spaceEditorComments;
+      const saved = await db.from(table).update(payload).eq('id', target.id).select('*').single();
+      if (saved.error) throw saved.error;
+      const row = saved.data;
+      const updatedTarget = {
+        ...target, title: row.name, isPublic: row.is_public, externalLink: row.external_link,
+        slug: row.slug, description: row.description, avatarPath: row.avatar_path || null,
+        allowComments: row.allow_comments
+      };
+      setTarget(updatedTarget);
+      if (target.kind === 'group') setGroups((items: any[]) => items.map(item => item.id === target.id ? { ...item, ...row } : item));
+      else setChannels((items: any[]) => items.map(item => item.id === target.id ? { ...item, ...row } : item));
+      setSpaceAvatarFile(null);
+      setSpaceEditorOpen(false);
+      setToast('مشخصات فضا با موفقیت ذخیره شد.');
+    } catch (error: any) {
+      if (uploadedAvatarPath) await db.storage.from('nexor-avatars').remove([uploadedAvatarPath]).catch(() => undefined);
+      setToast('ذخیره مشخصات فضا ناموفق بود: ' + (error?.message || 'خطای نامشخص'));
+    } finally {
+      setSpaceSaving(false);
+    }
   };
 
   const toggleReaction = async (message: ChatMessage, emoji: string) => {
@@ -1681,7 +1791,7 @@ export default function App() {
       <header className={'tg-standard-header flex h-[76px] flex-shrink-0 items-center justify-between border-b border-white/10 bg-[#0a0b18]/75 px-4 sm:px-7' + (!target && tab === 'inbox' ? ' tg-home-standard-header' : '')}>
         <div className="flex min-w-0 items-center gap-3">
           <div className="grid h-10 w-10 flex-shrink-0 place-items-center rounded-xl border border-violet-300/20 bg-violet-500/10 text-violet-200">
-            {target?.kind === 'dm' ? <MessageCircle size={19}/> : target?.kind === 'group' ? <Users size={19}/> : target?.kind === 'channel' ? <Radio size={19}/> : <Hash size={19}/>}
+            {target?.kind === 'dm' ? <MessageCircle size={19}/> : target?.kind === 'group' ? <SpaceAvatar path={target.avatarPath} kind="group" size={40}/> : target?.kind === 'channel' ? <SpaceAvatar path={target.avatarPath} kind="channel" size={40}/> : <Hash size={19}/>}
           </div>
           <div className="min-w-0">
             <div className="truncate text-sm font-bold">{target?.title || (tab==='owner'?'مدیریت مالک':tab==='discover'?'جستجوی سراسری':tab==='groups'?'گروه‌های NEXOR':tab==='channels'?'کانال‌های NEXOR':tab==='profile'?'پروفایل من':'پیام‌رسان NEXOR')}</div>
@@ -1709,7 +1819,8 @@ export default function App() {
             <button className="btn-soft flex items-center gap-2 text-xs" onClick={()=>setShowMembers(!showMembers)}><Users size={13}/> اعضا ({spaceMembers.length})</button>
             {(target.role==='owner'||target.role==='admin') && <button className="btn-soft flex items-center gap-2 text-xs" onClick={copyInvite}><Copy size={13}/> دعوت</button>}
             {target.isPublic && <button className="btn-soft hidden items-center gap-2 text-xs sm:flex" onClick={copySpacePublicLink}><Radio size={13}/> لینک عمومی</button>}
-            {(target.role === 'owner' || target.role === 'admin') && <button className="btn-soft flex items-center gap-1 text-xs" onClick={setSpaceExternalLink}><Link2 size={13}/> {target.externalLink ? 'ویرایش لینک' : 'افزودن لینک'}</button>}
+            {(target.role === 'owner' || target.role === 'admin') && <button className="btn-soft flex items-center gap-1 text-xs" onClick={openSpaceEditor}><Settings size={13}/> ویرایش مشخصات</button>}
+            {(target.role === 'owner' || target.role === 'admin') && <button className="btn-soft flex items-center gap-1 text-xs" onClick={setSpaceExternalLink}><Link2 size={13}/> {target.externalLink ? 'ویرایش لینک' : 'افزودن لینک'}</button>
             {target.externalLink && <a className="btn-soft flex items-center gap-1 text-xs" href={target.externalLink} target="_blank" rel="noreferrer"><Link2 size={13}/> باز کردن لینک</a>}
           </div>}
         </div>
@@ -1805,9 +1916,9 @@ export default function App() {
             
           </div>}
           <div className="flex items-end gap-2 rounded-2xl border border-violet-300/15 bg-[#151528] p-2">
-            <label className="grid h-10 w-10 flex-shrink-0 cursor-pointer place-items-center rounded-xl text-slate-400 hover:bg-white/5 hover:text-violet-200" title="افزودن تصویر یا فایل">
+            {isPremium ? <label className="grid h-10 w-10 flex-shrink-0 cursor-pointer place-items-center rounded-xl text-amber-200 hover:bg-amber-300/10" title="افزودن تصویر یا فایل پرمیوم">
               <ImageIcon size={18}/><input id="attachment-input" type="file" className="hidden" accept="image/*,video/mp4,audio/mpeg,audio/mp4,application/pdf" onChange={e=>setFile(e.target.files?.[0]||null)}/>
-            </label>
+            </label> : <button type="button" className="grid h-10 w-10 flex-shrink-0 place-items-center rounded-xl border border-amber-300/20 bg-amber-300/5 text-amber-200/80" title="ویژه کاربران پرمیوم" onClick={()=>setToast('برای ارسال عکس و فایل، عضویت پرمیوم لازم است.')}><Lock size={17}/></button>}
             {isPremium && <button type="button" className="grid h-10 w-10 flex-shrink-0 place-items-center rounded-xl border border-amber-300/20 bg-amber-300/10 text-amber-200" title="استیکرهای ویژه پرمیوم" onClick={()=>setShowStickerPicker(v=>!v)}>✦</button>}
             <div className="min-w-0 flex-1">
               {file && <div className="mb-1 flex items-center gap-2 text-[10px] text-violet-200">{file.name}<button onClick={()=>setFile(null)}><X size={12}/></button></div>}
@@ -2002,6 +2113,32 @@ export default function App() {
       {isOwner && <button className={tab === 'owner' ? 'active' : ''} onClick={() => mobileNavigate('owner')}><ShieldCheck size={23}/><span>مدیریت</span></button>}
     </nav>
     <button className="tg-compose-fab" aria-label="گفتگوی جدید" onClick={() => mobileNavigate('discover')}><Plus size={27}/></button>
+    {spaceEditorOpen && target && target.kind !== 'dm' && <div className="fixed inset-0 z-[70] grid place-items-center bg-black/75 p-4" onClick={()=>!spaceSaving&&setSpaceEditorOpen(false)}>
+      <div className="glass scrollbar max-h-[92vh] w-full max-w-xl overflow-y-auto rounded-3xl border border-violet-300/20 p-5 shadow-neon sm:p-7" dir="rtl" onClick={e=>e.stopPropagation()}>
+        <div className="mb-5 flex items-center justify-between gap-3">
+          <div><h2 className="text-lg font-black">ویرایش {target.kind === 'group' ? 'گروه' : 'کانال'}</h2><p className="mt-1 text-[10px] muted">این تغییرات فقط روی همین فضا اعمال می‌شود.</p></div>
+          <button className="grid h-9 w-9 place-items-center rounded-xl bg-white/5 text-slate-300" onClick={()=>setSpaceEditorOpen(false)} disabled={spaceSaving}><X size={17}/></button>
+        </div>
+        <form className="space-y-4" onSubmit={e=>{e.preventDefault();saveSpaceEditor();}}>
+          <div className="flex items-center gap-3 rounded-2xl border border-white/10 bg-black/15 p-3">
+            <SpaceAvatar path={target.avatarPath} kind={target.kind} size={58}/>
+            <div className="min-w-0 flex-1"><div className="text-xs font-bold">تصویر پروفایل فضا</div><div className="mt-1 text-[10px] muted">JPG، PNG، WEBP یا GIF · حداکثر ۱۰ مگابایت</div></div>
+            <label className="btn-soft cursor-pointer text-[10px]">انتخاب عکس<input type="file" accept="image/jpeg,image/png,image/webp,image/gif" className="hidden" onChange={e=>setSpaceAvatarFile(e.target.files?.[0]||null)}/></label>
+          </div>
+          {spaceAvatarFile && <div className="text-[10px] text-violet-200">عکس جدید: {spaceAvatarFile.name}</div>}
+          <div><label className="mb-1.5 block text-xs muted">نام فضا</label><input className="input" value={spaceEditorName} onChange={e=>setSpaceEditorName(e.target.value)} maxLength={60} required/></div>
+          <div><label className="mb-1.5 block text-xs muted">شناسه و لینک عمومی</label><input className="input text-left" dir="ltr" value={spaceEditorSlug} onChange={e=>setSpaceEditorSlug(e.target.value)} maxLength={48} placeholder="my_nexor_space" required/><p className="mt-1 text-[9px] muted">فقط حروف انگلیسی کوچک، عدد، خط تیره و زیرخط.</p></div>
+          <div><label className="mb-1.5 block text-xs muted">توضیحات</label><textarea className="input min-h-24 resize-y" value={spaceEditorDescription} onChange={e=>setSpaceEditorDescription(e.target.value)} maxLength={500}/></div>
+          <div><label className="mb-1.5 block text-xs muted">لینک بیرونی</label><input className="input text-left" dir="ltr" value={spaceEditorLink} onChange={e=>setSpaceEditorLink(e.target.value)} placeholder="https://example.com"/></div>
+          <div className="grid grid-cols-2 gap-2">
+            <button type="button" className={'rounded-xl border p-3 text-xs '+(spaceEditorPublic?'border-sky-300/40 bg-sky-400/10 text-sky-100':'border-white/10 bg-black/10 muted')} onClick={()=>setSpaceEditorPublic(true)}>عمومی</button>
+            <button type="button" className={'rounded-xl border p-3 text-xs '+(!spaceEditorPublic?'border-violet-300/40 bg-violet-400/10 text-violet-100':'border-white/10 bg-black/10 muted')} onClick={()=>setSpaceEditorPublic(false)}>خصوصی</button>
+          </div>
+          {target.kind === 'channel' && <label className="flex items-center gap-2 rounded-xl border border-white/10 bg-black/10 p-3 text-xs"><input type="checkbox" checked={spaceEditorComments} onChange={e=>setSpaceEditorComments(e.target.checked)}/> اجازهٔ پاسخ و کامنت زیر پست‌های کانال</label>}
+          <div className="flex gap-2 pt-2"><button type="submit" className="btn-primary flex-1" disabled={spaceSaving}>{spaceSaving?'در حال ذخیره…':'ذخیره تغییرات'}</button><button type="button" className="btn-soft" onClick={()=>setSpaceEditorOpen(false)} disabled={spaceSaving}>انصراف</button></div>
+        </form>
+      </div>
+    </div>}
     {publicProfile && <div className="fixed inset-0 z-[60] grid place-items-center bg-black/70 p-4" onClick={()=>setPublicProfile(null)}>
       <div className="glass w-full max-w-sm rounded-3xl p-6 text-center shadow-neon" onClick={e=>e.stopPropagation()}>
         <button className="ml-auto grid h-8 w-8 place-items-center rounded-lg text-slate-400 hover:bg-white/5" onClick={()=>setPublicProfile(null)}><X size={17}/></button>
