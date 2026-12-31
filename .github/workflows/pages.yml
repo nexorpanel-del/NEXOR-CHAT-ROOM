@@ -15,6 +15,7 @@ jobs:
     timeout-minutes: 10
     runs-on: ubuntu-latest
     env:
+      GITHUB_PAGES: 'true'
       VITE_SUPABASE_URL: https://xupptsvdkrwzggptsqlv.supabase.co
       VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_DpjffyB-OVh7KmqCArAJiA_4mjMq3lS
     steps:
