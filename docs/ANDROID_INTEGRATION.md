@@ -20,6 +20,19 @@ In Supabase Dashboard:
 
 Phone numbers must use E.164 international format, e.g. +994501234567.
 
+## Migrate the existing owner account to phone OTP
+
+The existing owner Auth user currently has no confirmed phone number. Do not register the owner's phone as a new account, because that would create a different Auth UUID and would not inherit the owner registry.
+
+1. Enable Phone sign-in and enable phone confirmations in Supabase Auth. Configure a real SMS provider first.
+2. On the NEXOR site, choose "ورود موقت حساب قبلی برای انتقال به شماره موبایل" and sign in with the existing account's email/password.
+3. Open Profile. The phone-link panel appears while the account has no confirmed phone.
+4. Enter the owner's own E.164 number and request a code. The app calls Auth updateUser on the already signed-in account.
+5. Enter the SMS code to verify the phone change. The account keeps its original Auth UUID and owner permission.
+6. Sign out and test logging in with the verified phone OTP.
+
+Supabase requires a signed-in user to update the account phone; with phone confirmations enabled, the new number is verified using the phone_change OTP type. See the official guide: https://supabase.com/docs/guides/auth/phone-login/update-phone-number.
+
 ## Add to Sketchware Pro
 
 1. Add INTERNET permission in AndroidManifest:
