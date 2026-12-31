@@ -79,10 +79,9 @@ function MediaAttachment({ path, type }: { path: string; type?: string | null })
 export default function App() {
   const [session, setSession] = useState<Session | null>(null);
   const [booting, setBooting] = useState(true);
-  const [phone, setPhone] = useState('');
-  const [otp, setOtp] = useState('');
-  const [usernameForSignup, setUsernameForSignup] = useState('');
-  const [otpSent, setOtpSent] = useState(false);
+  const [authUsername, setAuthUsername] = useState('');
+  const [authPassword, setAuthPassword] = useState('');
+  const [authRegister, setAuthRegister] = useState(true);
   const [legacyLogin, setLegacyLogin] = useState(false);
   const [legacyEmail, setLegacyEmail] = useState('');
   const [legacyPassword, setLegacyPassword] = useState('');
@@ -406,40 +405,36 @@ export default function App() {
     messageEnd.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages.length]);
 
+  const authEmailFromUsername = (value: string) => value.trim().toLowerCase() + '@login.nexor-chat.invalid';
+
+  const submitUsernameAuth = async () => {
+    const username = authUsername.trim().toLowerCase();
+    if (!/^[a-z0-9_]{3,24}$/.test(username)) {
+      setToast('آیدی باید ۳ تا ۲۴ حرف و فقط شامل حروف انگلیسی، عدد یا _ باشد.'); return;
+    }
+    if (authPassword.length < 8) { setToast('رمز عبور حداقل ۸ کاراکتر باشد.'); return; }
+    setAuthBusy(true);
+    const email = authEmailFromUsername(username);
+    const result = authRegister
+      ? await db.auth.signUp({ email, password: authPassword, options: { data: { username, display_name: username } } })
+      : await db.auth.signInWithPassword({ email, password: authPassword });
+    setAuthBusy(false);
+    if (result.error) {
+      setToast((authRegister ? 'ثبت‌نام ناموفق بود: ' : 'ورود ناموفق بود: ') + result.error.message);
+    } else if (authRegister && !result.data.session) {
+      setToast('حساب ساخته شد. برای ورود، تأیید ایمیل در Supabase باید خاموش باشد؛ اگر روشن است مدیر باید آن را غیرفعال کند.');
+    } else {
+      setToast(authRegister ? 'حساب ساخته شد؛ خوش آمدی به NEXOR CHAT.' : 'ورود موفق بود.');
+    }
+  };
+
   const signInLegacy = async () => {
     if (!legacyEmail.trim() || !legacyPassword) { setToast('ایمیل و رمز حساب قبلی را وارد کن.'); return; }
     setAuthBusy(true);
     const { error } = await db.auth.signInWithPassword({ email: legacyEmail.trim(), password: legacyPassword });
     setAuthBusy(false);
     if (error) setToast('ورود حساب قبلی ناموفق بود: ' + error.message);
-    else setToast('حساب قبلی متصل شد؛ از بخش پروفایل شماره موبایل را تأیید کن.');
-  };
-
-  const requestOtp = async () => {
-    const cleanPhone = phone.replace(/[^\d+]/g, '');
-    if (!/^\+[1-9]\d{7,14}$/.test(cleanPhone)) {
-      setToast('شماره را با کد کشور وارد کن؛ نمونه: +994501234567');
-      return;
-    }
-    setAuthBusy(true); setNotice('');
-    const metadata: Record<string, string> = {};
-    if (usernameForSignup.trim()) metadata.username = usernameForSignup.trim().toLowerCase();
-    const { error } = await db.auth.signInWithOtp({
-      phone: cleanPhone,
-      options: { shouldCreateUser: true, data: metadata }
-    });
-    setAuthBusy(false);
-    if (error) setToast('ارسال پیامک انجام نشد: ' + error.message);
-    else { setPhone(cleanPhone); setOtpSent(true); setToast('کد تأیید پیامکی ارسال شد.'); }
-  };
-
-  const verifyOtp = async () => {
-    if (!/^\d{6}$/.test(otp.trim())) { setToast('کد ۶ رقمی را وارد کن.'); return; }
-    setAuthBusy(true);
-    const { error } = await db.auth.verifyOtp({ phone, token: otp.trim(), type: 'sms' });
-    setAuthBusy(false);
-    if (error) setToast('کد تأیید نشد: ' + error.message);
-    else setToast('ورود موفق بود؛ به NEXOR CHAT خوش آمدی.');
+    else setToast('حساب قبلی وارد شد؛ پروفایل و دسترسی مالک حفظ می‌شود.');
   };
 
   const openDm = async (person: Person) => {
@@ -674,32 +669,22 @@ export default function App() {
         <h1 className="text-3xl font-black tracking-[.16em]">NEXOR <span className="text-violet-300">CHAT</span></h1>
         <p className="mt-2 text-sm muted">پیام‌رسان آنلاین، سریع و خصوصی</p>
       </div>
-      <div className="mt-8 space-y-3">
-        {!legacyLogin && !otpSent ? <>
-          <label className="block text-xs muted">شماره موبایل با کد کشور</label>
-          <input className="input text-left" dir="ltr" value={phone} onChange={e => setPhone(e.target.value)} placeholder="+994501234567" autoComplete="tel" />
-          <label className="block text-xs muted">نام کاربری (برای حساب جدید، اختیاری)</label>
-          <input className="input text-left" dir="ltr" value={usernameForSignup} onChange={e => setUsernameForSignup(e.target.value)} placeholder="nexor_user" />
-          <button className="btn-primary w-full" disabled={authBusy} onClick={requestOtp}>{authBusy ? 'در حال ارسال…' : 'ارسال کد پیامکی'}</button>
-          <button className="btn-soft w-full text-xs" onClick={()=>setLegacyLogin(true)}>ورود موقت حساب قبلی برای انتقال به شماره موبایل</button>
-        </> : !legacyLogin && otpSent ? <>
-          <label className="block text-xs muted">کد ۶ رقمی ارسال‌شده</label>
-          <input className="input text-center text-xl tracking-[.5em]" dir="ltr" inputMode="numeric" maxLength={6} value={otp} onChange={e => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))} placeholder="••••••" />
-          <button className="btn-primary w-full" disabled={authBusy} onClick={verifyOtp}>{authBusy ? 'در حال بررسی…' : 'تأیید کد و ورود'}</button>
-          <button className="btn-soft w-full" onClick={() => { setOtpSent(false); setOtp(''); }}>تغییر شماره موبایل</button>
-        </> : <>
-          <label className="block text-xs muted">ایمیل حساب قبلی</label>
-          <input className="input text-left" dir="ltr" type="email" value={legacyEmail} onChange={e=>setLegacyEmail(e.target.value)} placeholder="owner@example.com" autoComplete="username"/>
-          <label className="block text-xs muted">رمز عبور همان حساب</label>
-          <input className="input text-left" dir="ltr" type="password" value={legacyPassword} onChange={e=>setLegacyPassword(e.target.value)} placeholder="••••••••" autoComplete="current-password"/>
-          <button className="btn-primary w-full" disabled={authBusy} onClick={signInLegacy}>{authBusy?'در حال ورود…':'ورود و انتقال حساب قبلی'}</button>
-          <button className="btn-soft w-full" onClick={()=>setLegacyLogin(false)}>بازگشت به ورود پیامکی</button>
-        </>}
-      </div>
-      <div className="mt-5 rounded-xl border border-violet-300/15 bg-violet-400/5 p-3 text-xs leading-7 text-violet-100/80">
-        ورود فقط پس از تأیید کد واقعی پیامکی انجام می‌شود. پیامک به تنظیمات ارائه‌دهنده SMS در Supabase نیاز دارد.
-      </div>
-      <p className="mt-5 text-center text-[10px] muted">اتصال رمزنگاری‌شده · NEXOR CHAT</p>
+      {!legacyLogin ? <div className="mt-8 space-y-3">
+        <div className="grid grid-cols-2 gap-2"><button className={authRegister?'btn-primary':'btn-soft'} onClick={()=>setAuthRegister(true)}>ثبت‌نام</button><button className={!authRegister?'btn-primary':'btn-soft'} onClick={()=>setAuthRegister(false)}>ورود</button></div>
+        <label className="block text-xs muted">آیدی کاربری</label>
+        <input className="input text-left" dir="ltr" value={authUsername} onChange={e=>setAuthUsername(e.target.value)} placeholder="nexor_user" autoComplete="username" maxLength={24}/>
+        <label className="block text-xs muted">رمز عبور (حداقل ۸ کاراکتر)</label>
+        <input className="input text-left" dir="ltr" type="password" value={authPassword} onChange={e=>setAuthPassword(e.target.value)} placeholder="••••••••" autoComplete={authRegister?'new-password':'current-password'}/>
+        <button className="btn-primary w-full" disabled={authBusy} onClick={submitUsernameAuth}>{authBusy?'در حال انجام…':authRegister?'ساخت حساب و ورود':'ورود به حساب'}</button>
+        <button className="btn-soft w-full text-xs" onClick={()=>setLegacyLogin(true)}>ورود حساب قدیمی مدیر با ایمیل</button>
+        <div className="rounded-xl border border-violet-300/15 bg-violet-400/5 p-3 text-xs leading-7 text-violet-100/80">بدون شماره موبایل و پیامک. آیدی و رمز برای ورود استفاده می‌شود.</div>
+      </div> : <div className="mt-8 space-y-3">
+        <label className="block text-xs muted">ایمیل حساب قدیمی</label><input className="input text-left" dir="ltr" type="email" value={legacyEmail} onChange={e=>setLegacyEmail(e.target.value)} placeholder="owner@example.com" autoComplete="username"/>
+        <label className="block text-xs muted">رمز حساب قدیمی</label><input className="input text-left" dir="ltr" type="password" value={legacyPassword} onChange={e=>setLegacyPassword(e.target.value)} placeholder="••••••••" autoComplete="current-password"/>
+        <button className="btn-primary w-full" disabled={authBusy} onClick={signInLegacy}>{authBusy?'در حال ورود…':'ورود حساب قدیمی'}</button>
+        <button className="btn-soft w-full" onClick={()=>setLegacyLogin(false)}>بازگشت</button>
+      </div>}
+      <p className="mt-5 text-center text-[10px] muted">اتصال امن · NEXOR CHAT</p>
     </div>
     {notice && <div className="fixed bottom-5 left-5 right-5 mx-auto max-w-xl rounded-xl border border-violet-400/30 bg-[#201b3d] p-3 text-sm shadow-xl">{notice}</div>}
   </div>;
