@@ -109,6 +109,12 @@ export default function App() {
   const [adminStats, setAdminStats] = useState<Record<string, number>>({});
   const [reports, setReports] = useState<any[]>([]);
   const [auditLogs, setAuditLogs] = useState<any[]>([]);
+  const [announcements, setAnnouncements] = useState<any[]>([]);
+  const [adminAnnouncements, setAdminAnnouncements] = useState<any[]>([]);
+  const [adminGroups, setAdminGroups] = useState<any[]>([]);
+  const [adminChannels, setAdminChannels] = useState<any[]>([]);
+  const [spaceMembers, setSpaceMembers] = useState<any[]>([]);
+  const [showMembers, setShowMembers] = useState(false);
   const [adminQuery, setAdminQuery] = useState('');
   const messageEnd = useRef<HTMLDivElement | null>(null);
   const activeChannel = useRef<any>(null);
@@ -132,6 +138,9 @@ export default function App() {
     const channelMap: Record<string, any> = {};
     (channelMembers.data || []).forEach((r: any) => { channelMap[r.channel_id] = r; });
     setChannels((channelRows.data || []).map((c: any) => ({ ...c, membership: channelMap[c.id] || null })));
+    const noticeRows = await db.from('announcements').select('id,title,body,created_at')
+      .eq('is_published', true).order('created_at', { ascending: false }).limit(5);
+    if (!noticeRows.error) setAnnouncements(noticeRows.data || []);
 
     const conversationIds = (convRows.data || []).map((r: any) => r.conversation_id);
     if (!conversationIds.length) { setDms([]); return; }
@@ -191,6 +200,60 @@ export default function App() {
         .eq('channel_id', selected.id).eq('user_id', session?.user.id);
     }
   }, [session?.user.id]);
+
+  const loadSpaceMembers = useCallback(async (selected: Target | null) => {
+    if (!selected || selected.kind === 'dm') { setSpaceMembers([]); return; }
+    const table = selected.kind === 'group' ? 'group_members' : 'channel_members';
+    const column = selected.kind === 'group' ? 'group_id' : 'channel_id';
+    const result = await db.from(table).select('user_id,role,joined_at').eq(column, selected.id).order('joined_at', { ascending: true });
+    if (result.error) { setSpaceMembers([]); return; }
+    const ids = (result.data || []).map((row: any) => row.user_id);
+    const people = ids.length ? await db.from('profiles')
+      .select('id,username,display_name,avatar_url,is_verified,vip_until,role').in('id', ids) : { data: [] };
+    const map: Record<string, Person> = {};
+    (people.data || []).forEach((p: Person) => { map[p.id] = p; });
+    setSpaceMembers((result.data || []).map((row: any) => ({
+      ...(map[row.user_id] || { id: row.user_id, username: 'user' }),
+      memberRole: row.role,
+      joinedAt: row.joined_at
+    })));
+  }, []);
+
+  const manageSpaceMember = async (person: any, action: 'remove' | 'role', role?: string) => {
+    if (!target || (target.kind !== 'group' && target.kind !== 'channel')) return;
+    const fn = target.kind === 'group' ? 'manage_group_member' : 'manage_channel_member';
+    const args = target.kind === 'group'
+      ? { p_group_id: target.id, p_user_id: person.id, p_action: action, p_role: role || 'member' }
+      : { p_channel_id: target.id, p_user_id: person.id, p_action: action, p_role: role || 'subscriber' };
+    const { error } = await db.rpc(fn, args);
+    if (error) setToast('مدیریت عضو انجام نشد: ' + error.message);
+    else { setToast(action === 'remove' ? 'عضو حذف شد.' : 'نقش عضو تغییر کرد.'); loadSpaceMembers(target); }
+  };
+
+  const copySpacePublicLink = async () => {
+    if (!target || (target.kind !== 'group' && target.kind !== 'channel')) return;
+    const item = target.kind === 'group' ? groups.find((x: any) => x.id === target.id) : channels.find((x: any) => x.id === target.id);
+    if (!target.isPublic || !item?.slug) { setToast('این فضا خصوصی است؛ از لینک دعوت استفاده کن.'); return; }
+    const link = window.location.origin + import.meta.env.BASE_URL + '#/' + target.kind + '/' + item.slug;
+    await navigator.clipboard.writeText(link);
+    setToast('لینک عمومی کپی شد.');
+  };
+
+  const publishAnnouncement = async () => {
+    const title = window.prompt('عنوان اطلاعیه');
+    if (!title || title.trim().length < 2) return;
+    const body = window.prompt('متن اطلاعیه');
+    if (!body || body.trim().length < 2) return;
+    await ownerAction('owner_save_announcement', {
+      p_title: title.trim(), p_body: body.trim(), p_is_published: true,
+      p_starts_at: null, p_ends_at: null, p_announcement_id: null
+    }, 'اطلاعیه منتشر شد.');
+  };
+
+  useEffect(() => {
+    if (!target || target.kind === 'dm') { setSpaceMembers([]); setShowMembers(false); return; }
+    loadSpaceMembers(target);
+  }, [target?.id, target?.kind, loadSpaceMembers]);
 
   useEffect(() => {
     let alive = true;
@@ -435,19 +498,31 @@ export default function App() {
 
   const loadAdmin = useCallback(async () => {
     if (!isOwner) return;
-    const [users, reportRows, logs, userCount, groupCount, channelCount, dmCount] = await Promise.all([
+    const cutoff = new Date(Date.now() - 120000).toISOString();
+    const [users, reportRows, logs, announcementRows, groupRows, channelRows, userCount, groupCount, channelCount, dmCount, activeCount] = await Promise.all([
       db.from('profiles').select('id,username,display_name,avatar_url,role,is_verified,vip_until,is_banned,created_at').order('created_at', { ascending: false }).limit(300),
       db.from('reports').select('*').order('created_at', { ascending: false }).limit(100),
       db.from('admin_audit_logs').select('*').order('created_at', { ascending: false }).limit(50),
+      db.from('announcements').select('*').order('created_at', { ascending: false }).limit(50),
+      db.from('groups').select('id,name,slug,is_public,created_at').order('created_at', { ascending: false }).limit(100),
+      db.from('channels').select('id,name,slug,is_public,created_at').order('created_at', { ascending: false }).limit(100),
       db.from('profiles').select('id', { count: 'exact', head: true }),
       db.from('groups').select('id', { count: 'exact', head: true }),
       db.from('channels').select('id', { count: 'exact', head: true }),
-      db.from('private_conversations').select('id', { count: 'exact', head: true })
+      db.from('private_conversations').select('id', { count: 'exact', head: true }),
+      db.from('online_presence').select('user_id', { count: 'exact', head: true }).eq('is_online', true).gte('last_seen', cutoff)
     ]);
     if (!users.error) setAdminUsers(users.data || []);
     if (!reportRows.error) setReports(reportRows.data || []);
     if (!logs.error) setAuditLogs(logs.data || []);
-    setAdminStats({ users: userCount.count || 0, groups: groupCount.count || 0, channels: channelCount.count || 0, dms: dmCount.count || 0 });
+    if (!announcementRows.error) setAdminAnnouncements(announcementRows.data || []);
+    if (!groupRows.error) setAdminGroups(groupRows.data || []);
+    if (!channelRows.error) setAdminChannels(channelRows.data || []);
+    setAdminStats({
+      users: userCount.count || 0, groups: groupCount.count || 0,
+      channels: channelCount.count || 0, dms: dmCount.count || 0,
+      active: activeCount.count || 0
+    });
   }, [isOwner]);
 
   useEffect(() => { if (tab === 'owner' && isOwner) loadAdmin(); }, [tab, isOwner, loadAdmin]);
@@ -604,8 +679,25 @@ export default function App() {
             {target.kind==='dm' ? <><span className="online-dot"/><span>پیام خصوصی رمزنگاری‌شده در سطح دسترسی</span></> : target.kind==='group' ? <><Users size={14}/><span>{target.isPublic?'گروه عمومی':'گروه خصوصی'}</span></> : <><Radio size={14}/><span>{target.isPublic?'کانال عمومی':'کانال خصوصی'}</span></>}
           </div>
           {target.kind!=='dm' && !target.joined && <button className="btn-primary text-xs" onClick={() => target.isPublic && joinSpace(target.kind as 'group'|'channel',target.id)}>عضویت در فضا</button>}
-          {target.kind!=='dm' && target.joined && <button className="btn-soft flex items-center gap-2 text-xs" onClick={copyInvite}><Copy size={13}/> دعوت</button>}
+          {target.kind!=='dm' && target.joined && <div className="flex items-center gap-2">
+            <button className="btn-soft flex items-center gap-2 text-xs" onClick={()=>setShowMembers(!showMembers)}><Users size={13}/> اعضا ({spaceMembers.length})</button>
+            {(target.role==='owner'||target.role==='admin') && <button className="btn-soft flex items-center gap-2 text-xs" onClick={copyInvite}><Copy size={13}/> دعوت</button>}
+            {target.isPublic && <button className="btn-soft hidden items-center gap-2 text-xs sm:flex" onClick={copySpacePublicLink}><Radio size={13}/> لینک عمومی</button>}
+          </div>}
         </div>
+        {showMembers && target.kind!=='dm' && target.joined && <div className="max-h-56 flex-shrink-0 overflow-y-auto border-b border-white/10 bg-[#111225]/80 px-4 py-3 sm:px-7">
+          <div className="mb-2 text-xs font-bold">اعضای فضا · {spaceMembers.length}</div>
+          <div className="flex flex-wrap gap-2">
+            {spaceMembers.map(member=><div key={member.id} className="panel-row flex items-center gap-2 p-2">
+              <Avatar person={member} size={28}/>
+              <div className="min-w-0"><div className="text-[10px] font-bold">{member.display_name||'@'+member.username}</div><div className="text-[9px] muted">{member.memberRole}</div></div>
+              {(target.role==='owner'||target.role==='admin') && member.memberRole!=='owner' && member.id!==session.user.id && <div className="flex gap-1">
+                <button className="btn-soft text-[9px]" onClick={()=>manageSpaceMember(member,'role',member.memberRole==='admin'?(target.kind==='group'?'member':'subscriber'):'admin')}>{member.memberRole==='admin'?'حذف مدیریت':'مدیر کردن'}</button>
+                <button className="btn-danger text-[9px]" onClick={()=>manageSpaceMember(member,'remove')}>حذف</button>
+              </div>}
+            </div>)}
+          </div>
+        </div>}
         <div className="scrollbar flex-1 space-y-4 overflow-y-auto px-4 py-5 sm:px-7">
           {targetMessages.length===0 && <div className="grid h-full min-h-48 place-items-center text-center"><div><div className="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-violet-500/10 text-violet-200"><MessageCircle size={25}/></div><div className="mt-3 text-sm font-bold">هنوز پیامی وجود ندارد</div><div className="mt-1 text-xs muted">اولین پیام این گفتگو را ارسال کن.</div></div></div>}
           {targetMessages.map(message => {
@@ -651,6 +743,9 @@ export default function App() {
         {tab==='inbox' && <div className="mx-auto flex min-h-full max-w-3xl flex-col items-center justify-center text-center">
           <div className="grid h-24 w-24 place-items-center rounded-[30px] border border-violet-300/20 bg-gradient-to-br from-violet-500/20 to-blue-500/10 text-violet-200 shadow-neon"><MessageCircle size={42}/></div>
           <h2 className="mt-6 text-2xl font-black">به NEXOR CHAT خوش آمدی</h2>
+          {announcements.length>0 && <div className="mt-5 w-full space-y-2 text-right">
+            {announcements.map(a=><div key={a.id} className="glass rounded-xl border border-sky-300/20 p-3"><div className="flex items-center gap-2 text-xs font-bold text-sky-100"><Bell size={14}/>{a.title}</div><p className="mt-1 whitespace-pre-wrap text-xs leading-6 text-slate-300">{a.body}</p></div>)}
+          </div>}
           <p className="mt-3 max-w-lg text-sm leading-8 muted">یک گفتگوی خصوصی را از جستجو شروع کن، یا وارد یکی از گروه‌ها و کانال‌ها شو. پیام‌های وب و اپ اندروید از یک دیتابیس مشترک استفاده می‌کنند.</p>
           <button className="btn-primary mt-6 flex items-center gap-2" onClick={()=>setTab('discover')}><Search size={16}/> پیدا کردن کاربران</button>
           <div className="mt-10 grid w-full grid-cols-2 gap-3 sm:grid-cols-4">
@@ -706,8 +801,8 @@ export default function App() {
         {tab==='owner' && <div className="mx-auto max-w-5xl">
           {!isOwner ? <div className="glass rounded-2xl p-8 text-center"><Shield size={30} className="mx-auto text-rose-300"/><h2 className="mt-3 font-bold">دسترسی غیرمجاز</h2></div> : <>
             <div className="mb-5 flex items-center gap-3"><ShieldCheck className="text-amber-200"/><div><h2 className="text-lg font-bold">پنل مدیریت مالک</h2><p className="text-xs muted">عملیات مدیریتی با توابع امن و RLS در دیتابیس کنترل می‌شوند.</p></div></div>
-            <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
-              {Object.entries({users:'کاربران',groups:'گروه‌ها',channels:'کانال‌ها',dms:'گفتگوهای خصوصی'}).map(([key,title])=><div key={key} className="glass rounded-2xl p-4"><div className="text-2xl font-black text-violet-200">{adminStats[key]||0}</div><div className="mt-1 text-[10px] muted">{title}</div></div>)}
+            <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-5">
+              {Object.entries({users:'کاربران',active:'آنلاین',groups:'گروه‌ها',channels:'کانال‌ها',dms:'گفتگوهای خصوصی'}).map(([key,title])=><div key={key} className="glass rounded-2xl p-4"><div className="text-2xl font-black text-violet-200">{adminStats[key]||0}</div><div className="mt-1 text-[10px] muted">{title}</div></div>)}
             </div>
             <div className="glass rounded-2xl p-4">
               <div className="mb-3 flex flex-wrap items-center justify-between gap-3"><h3 className="font-bold">مدیریت کاربران</h3><input className="input max-w-xs" value={adminQuery} onChange={e=>setAdminQuery(e.target.value)} placeholder="جستجوی کاربر…"/></div>
@@ -720,6 +815,18 @@ export default function App() {
                     <button className="btn-danger flex items-center gap-1 text-[10px]" onClick={()=>ownerAction('owner_set_ban',{p_user_id:p.id,p_banned:!p.is_banned,p_reason:'Owner moderation',p_days:null},p.is_banned?'مسدودیت برداشته شد.':'حساب مسدود شد.')}><Ban size={13}/>{p.is_banned?'رفع مسدودیت':'مسدودسازی'}</button>
                   </div>
                 </div>)}
+              </div>
+            </div>
+            <div className="mt-6 glass rounded-2xl p-4">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-3"><h3 className="font-bold">اطلاعیه‌های سایت</h3><button className="btn-primary text-xs" onClick={publishAnnouncement}>انتشار اطلاعیه</button></div>
+              <div className="space-y-2">{adminAnnouncements.map(a=><div key={a.id} className="panel-row flex flex-wrap items-center justify-between gap-2 p-3"><div><div className="text-xs font-bold">{a.title}</div><div className="text-[10px] muted">{a.is_published?'منتشرشده':'پیش‌نویس'} · {shortDate(a.created_at)}</div></div><button className="btn-danger text-[10px]" onClick={()=>ownerAction('owner_delete_announcement',{p_id:a.id},'اطلاعیه حذف شد.')}>حذف</button></div>)}</div>
+            </div>
+            <div className="mt-6 grid gap-4 lg:grid-cols-2">
+              <div className="glass rounded-2xl p-4"><h3 className="mb-3 font-bold">مدیریت گروه‌ها</h3>
+                {adminGroups.map(g=><div key={g.id} className="panel-row mb-2 flex items-center justify-between gap-2 p-3"><div className="min-w-0"><div className="truncate text-xs font-bold">{g.name}</div><div className="text-[10px] muted">{g.is_public?'عمومی':'خصوصی'}</div></div><button className="btn-danger text-[10px]" onClick={()=>ownerAction('owner_delete_content',{p_target_type:'group',p_target_id:g.id},'گروه حذف شد.')}>حذف گروه</button></div>)}
+              </div>
+              <div className="glass rounded-2xl p-4"><h3 className="mb-3 font-bold">مدیریت کانال‌ها</h3>
+                {adminChannels.map(c=><div key={c.id} className="panel-row mb-2 flex items-center justify-between gap-2 p-3"><div className="min-w-0"><div className="truncate text-xs font-bold">{c.name}</div><div className="text-[10px] muted">{c.is_public?'عمومی':'خصوصی'}</div></div><button className="btn-danger text-[10px]" onClick={()=>ownerAction('owner_delete_content',{p_target_type:'channel',p_target_id:c.id},'کانال حذف شد.')}>حذف کانال</button></div>)}
               </div>
             </div>
             <div className="mt-6 grid gap-4 lg:grid-cols-2">
