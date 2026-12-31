@@ -578,11 +578,9 @@ export default function App() {
   };
 
   const reviewReport = async (reportId: string, status: string) => {
-    const { error } = await db.from('reports').update({
-      status, reviewed_by: session?.user.id, reviewed_at: new Date().toISOString()
-    }).eq('id', reportId);
+    const { error } = await db.rpc('owner_review_report', { p_report_id: reportId, p_status: status });
     if (error) setToast('به‌روزرسانی گزارش ناموفق بود: ' + error.message);
-    else { setToast('وضعیت گزارش ذخیره شد.'); loadAdmin(); }
+    else { setToast('وضعیت گزارش ذخیره و در تاریخچه مالک ثبت شد.'); loadAdmin(); }
   };
 
   const matchingUsers = useMemo(() => adminUsers.filter(p =>
@@ -874,7 +872,12 @@ export default function App() {
               </div>
             </div>
             <div className="mt-6 grid gap-4 lg:grid-cols-2">
-              <div className="glass rounded-2xl p-4"><h3 className="mb-3 font-bold">گزارش‌های دریافتی</h3>{reports.length===0?<p className="text-xs muted">گزارش بازی وجود ندارد.</p>:reports.map(r=><div key={r.id} className="panel-row mb-2 p-3"><div className="text-xs font-bold">{r.target_type} · {r.reason}</div><div className="mt-1 text-[10px] muted">{shortDate(r.created_at)} · {r.status}</div><div className="mt-2 flex gap-2"><button className="btn-soft text-[10px]" onClick={()=>reviewReport(r.id,'resolved')}>رسیدگی شد</button><button className="btn-soft text-[10px]" onClick={()=>reviewReport(r.id,'rejected')}>رد گزارش</button></div></div>)}</div>
+              <div className="glass rounded-2xl p-4"><h3 className="mb-3 font-bold">گزارش‌های دریافتی</h3>{reports.length===0?<p className="text-xs muted">گزارش بازی وجود ندارد.</p>:reports.map(r=><div key={r.id} className="panel-row mb-2 p-3"><div className="text-xs font-bold">{r.target_type} · {r.reason}</div><div className="mt-1 text-[10px] muted">{shortDate(r.created_at)} · {r.status}</div><div className="mt-2 flex flex-wrap gap-2">
+                <button className="btn-soft text-[10px]" onClick={()=>reviewReport(r.id,'resolved')}>رسیدگی شد</button>
+                <button className="btn-soft text-[10px]" onClick={()=>reviewReport(r.id,'rejected')}>رد گزارش</button>
+                {['private_message','group_message','channel_message','group','channel'].includes(r.target_type) && <button className="btn-danger text-[10px]" onClick={()=>ownerAction('owner_delete_content',{p_target_type:r.target_type,p_target_id:r.target_id},'محتوای گزارش‌شده حذف شد.')}>حذف محتوا</button>}
+                {r.target_type==='user' && <button className="btn-danger text-[10px]" onClick={()=>ownerAction('owner_set_ban',{p_user_id:r.target_id,p_banned:true,p_reason:'User report',p_days:null},'کاربر گزارش‌شده مسدود شد.')}>مسدودسازی کاربر</button>}
+              </div></div>)}</div>
               <div className="glass rounded-2xl p-4"><h3 className="mb-3 font-bold">تاریخچه اقدامات مالک</h3><div className="scrollbar max-h-80 space-y-2 overflow-y-auto">{auditLogs.map(log=><div key={log.id} className="panel-row p-3"><div className="text-xs font-bold">{log.action}</div><div className="mt-1 text-[10px] muted">{log.target_type||'—'} · {shortDate(log.created_at)}</div></div>)}</div></div>
             </div>
           </>}
