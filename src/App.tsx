@@ -1193,7 +1193,7 @@ export default function App() {
     <nav className="tg-mobile-bottom-nav" dir="rtl" aria-label="منوی اصلی">
       <button className={tab === 'inbox' ? 'active' : ''} onClick={() => mobileNavigate('inbox')}><MessageCircle size={23}/><span>گفتگوها</span></button>
       <button className={tab === 'discover' ? 'active' : ''} onClick={() => mobileNavigate('discover')}><UserRound size={23}/><span>مخاطبین</span></button>
-      <button className={tab === 'channels' || tab === 'groups' ? 'active' : ''} onClick={() => mobileNavigate('channels')}><Radio size={23}/><span>کانال‌ها</span></button>
+      <button className={tab === 'groups' ? 'active' : ''} onClick={() => mobileNavigate('groups')}><Users size={23}/><span>گروه‌ها</span></button>
       <button className={tab === 'profile' || tab === 'owner' ? 'active' : ''} onClick={() => mobileNavigate('profile')}><Settings size={23}/><span>تنظیمات</span></button>
     </nav>
     <button className="tg-compose-fab" aria-label="گفتگوی جدید" onClick={() => mobileNavigate('discover')}><Plus size={27}/></button>
