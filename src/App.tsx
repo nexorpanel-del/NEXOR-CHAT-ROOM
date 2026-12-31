@@ -1830,7 +1830,7 @@ export default function App() {
             {(target.role==='owner'||target.role==='admin') && <button className="btn-soft flex items-center gap-2 text-xs" onClick={copyInvite}><Copy size={13}/> دعوت</button>}
             {target.isPublic && <button className="btn-soft hidden items-center gap-2 text-xs sm:flex" onClick={copySpacePublicLink}><Radio size={13}/> لینک عمومی</button>}
             {(target.role === 'owner' || target.role === 'admin') && <button className="btn-soft flex items-center gap-1 text-xs" onClick={openSpaceEditor}><Settings size={13}/> ویرایش مشخصات</button>}
-            {(target.role === 'owner' || target.role === 'admin') && <button className="btn-soft flex items-center gap-1 text-xs" onClick={setSpaceExternalLink}><Link2 size={13}/> {target.externalLink ? 'ویرایش لینک' : 'افزودن لینک'}</button>
+            {(target.role === 'owner' || target.role === 'admin') && <button className="btn-soft flex items-center gap-1 text-xs" onClick={setSpaceExternalLink}><Link2 size={13}/> {target.externalLink ? 'ویرایش لینک' : 'افزودن لینک'}</button>}
             {target.externalLink && <a className="btn-soft flex items-center gap-1 text-xs" href={target.externalLink} target="_blank" rel="noreferrer"><Link2 size={13}/> باز کردن لینک</a>}
           </div>}
         </div>
