@@ -57,6 +57,35 @@ const normalizeNexorRoute = (hash: string) => {
   return match ? '#/' + match[1].toLowerCase() + '/' + match[2] : hash;
 };
 const makeNexorLink = (path: string) => window.location.origin + import.meta.env.BASE_URL + '#/NEXOR/' + path.replace(/^\/+/, '');
+const cacheKey = (userId: string, part: string) => 'nexor-chat:v4:' + userId + ':' + part;
+const targetCacheKey = (userId: string, target: Target) => cacheKey(userId, 'messages:' + target.kind + ':' + target.id);
+function readNexorCache<T>(key: string, fallback: T): T {
+  try {
+    const raw = window.localStorage.getItem(key);
+    return raw ? JSON.parse(raw) as T : fallback;
+  } catch { return fallback; }
+}
+function writeNexorCache(key: string, value: unknown) {
+  try { window.localStorage.setItem(key, JSON.stringify(value)); }
+  catch {
+    try {
+      // Keep recent conversation history if the device storage is nearly full.
+      window.localStorage.removeItem(key);
+      window.localStorage.setItem(key, JSON.stringify(value));
+    } catch { /* local cache is an optimization; the server remains authoritative */ }
+  }
+}
+function mergeChatMessages(current: ChatMessage[], incoming: ChatMessage[]) {
+  const map = new Map<string, ChatMessage>();
+  current.forEach(message => map.set(message.id, message));
+  incoming.forEach(message => {
+    const previous = map.get(message.id);
+    map.set(message.id, { ...previous, ...message, profile: message.profile || previous?.profile || null });
+  });
+  return Array.from(map.values())
+    .sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime())
+    .slice(-250);
+}
 
 function Avatar({ person, size = 42 }: { person?: Partial<Person> | null; size?: number }) {
   return <div className="avatar" style={{ width: size, height: size, borderRadius: Math.max(11, size * .32), fontSize: Math.max(13, size * .36) }}>
@@ -128,6 +157,8 @@ export default function App() {
   const activeTargetRef = useRef<Target | null>(null);
   const messageLoadId = useRef(0);
   const profileCache = useRef<Record<string, Person>>({});
+  const cacheReadyUserRef = useRef<string | null>(null);
+  const messageCursorRef = useRef<Record<string, string>>({});
   const toastTimer = useRef<number | null>(null);
 
   const setToast = (message: string) => {
@@ -145,48 +176,133 @@ export default function App() {
   }, []);
 
   const refreshLists = useCallback(async (userId: string) => {
-    const [memberRows, groupRows, channelRows, convRows, channelMembers, noticeRows] = await Promise.all([
-      db.from('group_members').select('group_id,role,last_read_at').eq('user_id', userId),
-      db.from('groups').select('id,name,slug,description,is_public,owner_id,created_at').order('created_at', { ascending: false }).limit(100),
-      db.from('channels').select('id,name,slug,description,is_public,owner_id,created_at').order('created_at', { ascending: false }).limit(100),
-      db.from('conversation_members').select('conversation_id,last_read_at').eq('user_id', userId),
-      db.from('channel_members').select('channel_id,role,last_read_at').eq('user_id', userId),
-      db.from('announcements').select('id,title,body,created_at').eq('is_published', true).order('created_at', { ascending: false }).limit(5)
-    ]);
-    const membershipMap: Record<string, any> = {};
-    (memberRows.data || []).forEach((r: any) => { membershipMap[r.group_id] = r; });
-    setGroups((groupRows.data || []).map((g: any) => ({ ...g, membership: membershipMap[g.id] || null })));
-    const channelMap: Record<string, any> = {};
-    (channelMembers.data || []).forEach((r: any) => { channelMap[r.channel_id] = r; });
-    setChannels((channelRows.data || []).map((c: any) => ({ ...c, membership: channelMap[c.id] || null })));
-    if (!noticeRows.error) setAnnouncements(noticeRows.data || []);
+    try {
+      const [memberRows, groupRows, channelRows, convRows, channelMembers, noticeRows] = await Promise.all([
+        db.from('group_members').select('group_id,role,last_read_at').eq('user_id', userId),
+        db.from('groups').select('id,name,slug,description,is_public,owner_id,created_at').order('created_at', { ascending: false }).limit(100),
+        db.from('channels').select('id,name,slug,description,is_public,owner_id,created_at').order('created_at', { ascending: false }).limit(100),
+        db.from('conversation_members').select('conversation_id,last_read_at').eq('user_id', userId),
+        db.from('channel_members').select('channel_id,role,last_read_at').eq('user_id', userId),
+        db.from('announcements').select('id,title,body,created_at').eq('is_published', true).order('created_at', { ascending: false }).limit(5)
+      ]);
 
-    const conversationIds = (convRows.data || []).map((r: any) => r.conversation_id);
-    if (!conversationIds.length) { setDms([]); return; }
-    const conversations = await db.from('private_conversations')
-      .select('id,participant_a,participant_b,updated_at').in('id', conversationIds).order('updated_at', { ascending: false });
-    const peerIds = Array.from(new Set((conversations.data || []).map((c: any) => c.participant_a === userId ? c.participant_b : c.participant_a)));
-    const people = peerIds.length ? await db.from('profiles')
-      .select('id,username,display_name,avatar_url,is_verified,vip_until,bio').in('id', peerIds) : { data: [] };
-    const peopleMap: Record<string, Person> = {};
-    (people.data || []).forEach((p: Person) => { peopleMap[p.id] = p; });
-    const dmItems = await Promise.all((conversations.data || []).map(async (c: any) => {
-      const peerId = c.participant_a === userId ? c.participant_b : c.participant_a;
-      const ownMembership = (convRows.data || []).find((m: any) => m.conversation_id === c.id);
-      let unreadQuery = db.from('private_messages').select('id', { count: 'exact', head: true })
-        .eq('conversation_id', c.id).neq('sender_id', userId);
-      if (ownMembership?.last_read_at) unreadQuery = unreadQuery.gt('created_at', ownMembership.last_read_at);
-      const unreadResult = await unreadQuery;
-      return { ...c, peerId, peer: peopleMap[peerId] || null, unread: unreadResult.count || 0 };
-    }));
-    setDms(dmItems);
+      if (!memberRows.error && !groupRows.error) {
+        const membershipMap: Record<string, any> = {};
+        (memberRows.data || []).forEach((row: any) => { membershipMap[row.group_id] = row; });
+        setGroups((groupRows.data || []).map((group: any) => ({
+          ...group, membership: membershipMap[group.id] || null
+        })));
+      } else console.warn('NEXOR groups were kept from local cache:', memberRows.error || groupRows.error);
+
+      if (!channelRows.error && !channelMembers.error) {
+        const membershipMap: Record<string, any> = {};
+        (channelMembers.data || []).forEach((row: any) => { membershipMap[row.channel_id] = row; });
+        setChannels((channelRows.data || []).map((channel: any) => ({
+          ...channel, membership: membershipMap[channel.id] || null
+        })));
+      } else console.warn('NEXOR channels were kept from local cache:', channelRows.error || channelMembers.error);
+
+      if (!noticeRows.error) setAnnouncements(noticeRows.data || []);
+      else console.warn('NEXOR announcements were kept from local cache:', noticeRows.error);
+      if (convRows.error) {
+        console.warn('NEXOR conversations were kept from local cache:', convRows.error);
+        return;
+      }
+
+      const memberships = convRows.data || [];
+      const conversationIds = memberships.map((row: any) => row.conversation_id);
+      if (!conversationIds.length) {
+        setDms([]);
+        return;
+      }
+
+      const conversationsResult = await db.from('private_conversations')
+        .select('id,participant_a,participant_b,updated_at')
+        .in('id', conversationIds).order('updated_at', { ascending: false });
+      if (conversationsResult.error) {
+        console.warn('NEXOR private conversations were kept from local cache:', conversationsResult.error);
+        return;
+      }
+
+      const conversations = conversationsResult.data || [];
+      const peerIds = Array.from(new Set(conversations.map((conversation: any) =>
+        conversation.participant_a === userId ? conversation.participant_b : conversation.participant_a
+      )));
+      const [peopleResult, recentResult] = await Promise.all([
+        peerIds.length
+          ? db.from('profiles').select('id,username,display_name,avatar_url,is_verified,vip_until,bio').in('id', peerIds)
+          : Promise.resolve({ data: [], error: null }),
+        db.from('private_messages')
+          .select('id,conversation_id,sender_id,body,created_at,attachment_type')
+          .in('conversation_id', conversationIds)
+          .order('created_at', { ascending: false }).limit(2000)
+      ]);
+
+      const peopleMap: Record<string, Person> = {};
+      (peopleResult.data || []).forEach((person: Person) => { peopleMap[person.id] = person; });
+      const membershipMap: Record<string, any> = {};
+      memberships.forEach((membership: any) => { membershipMap[membership.conversation_id] = membership; });
+
+      const lastMessageMap: Record<string, any> = {};
+      const unreadMap: Record<string, number> = {};
+      if (!recentResult.error) {
+        (recentResult.data || []).forEach((message: any) => {
+          if (!lastMessageMap[message.conversation_id]) lastMessageMap[message.conversation_id] = message;
+          const membership = membershipMap[message.conversation_id];
+          if (message.sender_id !== userId &&
+              (!membership?.last_read_at || new Date(message.created_at).getTime() > new Date(membership.last_read_at).getTime())) {
+            unreadMap[message.conversation_id] = (unreadMap[message.conversation_id] || 0) + 1;
+          }
+        });
+      } else console.warn('NEXOR message previews were kept from local cache:', recentResult.error);
+
+      const items = conversations.map((conversation: any) => {
+        const peerId = conversation.participant_a === userId ? conversation.participant_b : conversation.participant_a;
+        const lastMessage = lastMessageMap[conversation.id] || null;
+        return {
+          ...conversation,
+          peerId,
+          peer: peopleMap[peerId] || null,
+          last_message: lastMessage,
+          unread: unreadMap[conversation.id] || 0
+        };
+      });
+      setDms(items);
+    } catch (error: any) {
+      console.warn('NEXOR list refresh failed; existing cached lists were preserved:', error);
+    }
   }, []);
 
   const loadProfile = useCallback(async (userId: string) => {
-    const { data, error } = await db.from('profiles')
-      .select('id,username,display_name,avatar_url,bio,role,is_verified,vip_until,is_banned,created_at')
-      .eq('id', userId).maybeSingle();
-    if (error) { setToast('پروفایل بارگذاری نشد: ' + error.message); return; }
+    const cached = readNexorCache<any>(cacheKey(userId, 'app'), null);
+    if (cached && cached.userId === userId) {
+      if (cached.profile) {
+        setProfile(cached.profile);
+        profileCache.current[cached.profile.id] = cached.profile;
+        setDisplayName(cached.profile.display_name || '');
+        setBio(cached.profile.bio || '');
+        setNewUsername(cached.profile.username || '');
+      }
+      setIsOwner(!!cached.isOwner);
+      setDms(Array.isArray(cached.dms) ? cached.dms : []);
+      setGroups(Array.isArray(cached.groups) ? cached.groups : []);
+      setChannels(Array.isArray(cached.channels) ? cached.channels : []);
+      setAnnouncements(Array.isArray(cached.announcements) ? cached.announcements : []);
+    }
+    cacheReadyUserRef.current = userId;
+
+    const [profileResult, ownerResult] = await Promise.all([
+      db.from('profiles').select('id,username,display_name,avatar_url,bio,role,is_verified,vip_until,is_banned,created_at')
+        .eq('id', userId).maybeSingle(),
+      db.from('admin_roles').select('user_id').eq('user_id', userId).maybeSingle(),
+      refreshLists(userId)
+    ]);
+    const { data, error } = profileResult;
+    if (error) {
+      console.warn('NEXOR profile refresh failed; showing cached profile:', error);
+      if (!cached?.profile) setToast('پروفایل بارگذاری نشد: ' + error.message);
+      return;
+    }
     if (data?.is_banned) {
       await db.auth.signOut();
       setToast('این حساب توسط مدیریت محدود شده است.');
@@ -197,62 +313,202 @@ export default function App() {
     setDisplayName(data?.display_name || '');
     setBio(data?.bio || '');
     setNewUsername(data?.username || '');
-    const [ownerResult] = await Promise.all([
-      db.from('admin_roles').select('user_id').eq('user_id', userId).maybeSingle(),
-      refreshLists(userId)
-    ]);
-    setIsOwner(!!ownerResult.data);
+    if (!ownerResult.error) setIsOwner(!!ownerResult.data);
   }, [refreshLists]);
 
-  const loadMessages = useCallback(async (selected: Target) => {
-    const requestId = ++messageLoadId.current;
+  useEffect(() => {
+    const userId = session?.user.id;
+    if (!userId || cacheReadyUserRef.current !== userId) return;
+    writeNexorCache(cacheKey(userId, 'app'), {
+      userId, profile, isOwner, dms, groups, channels, announcements, savedAt: Date.now()
+    });
+  }, [session?.user.id, profile, isOwner, dms, groups, channels, announcements]);
+
+  const loadMessages = useCallback(async (selected: Target, mode: 'initial' | 'delta' = 'initial') => {
     const userId = session?.user.id;
     if (!userId) return;
-    const table = selected.kind === 'dm' ? 'private_messages' : selected.kind === 'group' ? 'group_messages' : 'channel_messages';
-    const column = selected.kind === 'dm' ? 'conversation_id' : selected.kind === 'group' ? 'group_id' : 'channel_id';
-    const messageRequest = db.from(table).select('*').eq(column, selected.id)
-      .is('deleted_at', null).order('created_at', { ascending: false }).limit(250);
+    const key = targetCacheKey(userId, selected);
+    const table = selected.kind === 'dm' ? 'private_messages'
+      : selected.kind === 'group' ? 'group_messages' : 'channel_messages';
+    const column = selected.kind === 'dm' ? 'conversation_id'
+      : selected.kind === 'group' ? 'group_id' : 'channel_id';
+    const cursor = messageCursorRef.current[key];
+    if (mode === 'delta' && !cursor) mode = 'initial';
+
+    let messageQuery = db.from(table).select('*').eq(column, selected.id).is('deleted_at', null);
+    if (mode === 'delta' && cursor) {
+      messageQuery = messageQuery.gte('created_at', cursor).order('created_at', { ascending: true }).limit(100);
+    } else {
+      messageQuery = messageQuery.order('created_at', { ascending: false }).limit(250);
+    }
     const peerRequest = selected.kind === 'dm'
-      ? db.from('conversation_members').select('user_id,last_read_at').eq('conversation_id', selected.id)
-          .neq('user_id', userId).maybeSingle()
-      : Promise.resolve({ data: null });
-    const [messageResult, peerResult] = await Promise.all([messageRequest, peerRequest]);
+      ? db.from('conversation_members').select('user_id,last_read_at')
+          .eq('conversation_id', selected.id).neq('user_id', userId).maybeSingle()
+      : Promise.resolve({ data: null, error: null });
+    const [messageResult, peerResult] = await Promise.all([messageQuery, peerRequest]);
     if (messageResult.error) {
-      if (requestId === messageLoadId.current) setToast('بارگذاری پیام‌ها ناموفق بود: ' + messageResult.error.message);
+      console.warn('NEXOR message sync failed:', messageResult.error);
+      if (activeTargetRef.current?.id === selected.id && mode === 'initial') {
+        setToast('پیام‌ها از حافظه نمایش داده می‌شوند؛ همگام‌سازی سرور ناموفق بود.');
+      }
       return;
     }
-    const rows = (messageResult.data || []).slice().reverse();
-    const senderIds = Array.from(new Set(rows.map((m: any) => m.sender_id).filter(Boolean)));
-    const attachmentPaths = Array.from(new Set(rows.map((m: any) => m.attachment_path).filter(Boolean)));
+
+    const rows = mode === 'initial' ? (messageResult.data || []).slice().reverse() : (messageResult.data || []);
+    const currentRows = mode === 'initial'
+      ? readNexorCache<ChatMessage[]>(key, [])
+      : [];
+    const existing = mode === 'initial' ? currentRows : [];
+    const knownIds = new Set(existing.map((message: ChatMessage) => message.id));
+    const newRows = rows.filter((message: any) => !knownIds.has(message.id));
+    const senderIds = Array.from(new Set(rows.map((message: any) => message.sender_id).filter(Boolean)))
+      .filter((id: string) => !profileCache.current[id]);
+    const attachmentPaths = Array.from(new Set(newRows.map((message: any) => message.attachment_path).filter(Boolean)));
     const [peopleResult, signedResult] = await Promise.all([
-      senderIds.length ? db.from('profiles').select('id,username,display_name,avatar_url,role,is_verified,vip_until').in('id', senderIds)
-        : Promise.resolve({ data: [] }),
-      attachmentPaths.length ? db.storage.from('nexor-media').createSignedUrls(attachmentPaths, 3600)
-        : Promise.resolve({ data: [] })
+      senderIds.length
+        ? db.from('profiles').select('id,username,display_name,avatar_url,role,is_verified,vip_until').in('id', senderIds)
+        : Promise.resolve({ data: [], error: null }),
+      attachmentPaths.length
+        ? db.storage.from('nexor-media').createSignedUrls(attachmentPaths, 3600)
+        : Promise.resolve({ data: [], error: null })
     ]);
-    if (requestId !== messageLoadId.current || activeTargetRef.current?.id !== selected.id) return;
-    const peopleMap: Record<string, Person> = {};
-    (peopleResult.data || []).forEach((p: Person) => {
-      peopleMap[p.id] = p;
-      profileCache.current[p.id] = p;
-    });
+    (peopleResult.data || []).forEach((person: Person) => { profileCache.current[person.id] = person; });
     const signedMap: Record<string, string> = {};
-    (signedResult.data || []).forEach((item: any) => { if (item.path && item.signedUrl) signedMap[item.path] = item.signedUrl; });
+    (signedResult.data || []).forEach((item: any) => {
+      if (item.path && item.signedUrl) signedMap[item.path] = item.signedUrl;
+    });
     const peerLastReadAt = peerResult.data?.last_read_at || null;
-    setMessages(rows.map((m: any) => ({
-      ...m,
-      profile: peopleMap[m.sender_id] || profileCache.current[m.sender_id] || null,
-      attachment_url: m.attachment_path ? signedMap[m.attachment_path] || null : null,
-      readByPeer: !!peerLastReadAt && m.sender_id === userId
-        && new Date(peerLastReadAt).getTime() >= new Date(m.created_at).getTime()
-    })));
-    const readTable = selected.kind === 'dm' ? 'conversation_members' : selected.kind === 'group' ? 'group_members' : 'channel_members';
-    const readColumn = selected.kind === 'dm' ? 'conversation_id' : selected.kind === 'group' ? 'group_id' : 'channel_id';
-    db.from(readTable).update({ last_read_at: new Date().toISOString() })
-      .eq(readColumn, selected.id).eq('user_id', userId)
-      .then(({ error }: any) => { if (error) console.warn('NEXOR read receipt update failed:', error.message); });
-    if (selected.kind === 'dm') setDms((items: any[]) => items.map(item => item.id === selected.id ? { ...item, unread: 0 } : item));
+    const enriched = rows.map((message: any) => ({
+      ...message,
+      profile: profileCache.current[message.sender_id] || null,
+      attachment_url: message.attachment_path ? signedMap[message.attachment_path] || message.attachment_url || null : null,
+      readByPeer: !!peerLastReadAt && message.sender_id === userId &&
+        new Date(peerLastReadAt).getTime() >= new Date(message.created_at).getTime()
+    }));
+    if (activeTargetRef.current?.id !== selected.id) return;
+
+    const merged = mode === 'initial' ? mergeChatMessages(existing, enriched) : enriched;
+    setMessages((current: ChatMessage[]) => mergeChatMessages(current, merged));
+    const newest = [...merged].sort((a, b) =>
+      new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+    )[0];
+    if (newest?.created_at) messageCursorRef.current[key] =
+      !cursor || new Date(newest.created_at).getTime() > new Date(cursor).getTime() ? newest.created_at : cursor;
+
+    if (selected.kind === 'dm' && rows.length) {
+      const newestIncoming = rows.filter((row: any) => row.sender_id !== userId)
+        .sort((a: any, b: any) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())[0];
+      if (newestIncoming) {
+        setDms((items: any[]) => items.map(item => item.id === selected.id ? {
+          ...item, last_message: newestIncoming, updated_at: newestIncoming.created_at, unread: 0
+        } : item));
+      }
+    }
+
+    if (rows.length || mode === 'initial') {
+      const readTable = selected.kind === 'dm' ? 'conversation_members'
+        : selected.kind === 'group' ? 'group_members' : 'channel_members';
+      const readColumn = selected.kind === 'dm' ? 'conversation_id'
+        : selected.kind === 'group' ? 'group_id' : 'channel_id';
+      db.from(readTable).update({ last_read_at: new Date().toISOString() })
+        .eq(readColumn, selected.id).eq('user_id', userId)
+        .then(({ error }: any) => { if (error) console.warn('NEXOR read receipt update failed:', error.message); });
+    }
   }, [session?.user.id]);
+
+  useEffect(() => {
+    const userId = session?.user.id;
+    if (!userId || !target) return;
+    const key = targetCacheKey(userId, target);
+    const cached = readNexorCache<ChatMessage[]>(key, []);
+    if (cached.length) {
+      setMessages(cached.map(message => ({ ...message, attachment_url: null })));
+      messageCursorRef.current[key] = cached[cached.length - 1].created_at;
+    } else {
+      setMessages([]);
+      delete messageCursorRef.current[key];
+    }
+
+    activeTargetRef.current = target;
+    if (activeChannel.current) db.removeChannel(activeChannel.current);
+
+    const table = target.kind === 'dm' ? 'private_messages'
+      : target.kind === 'group' ? 'group_messages' : 'channel_messages';
+    const column = target.kind === 'dm' ? 'conversation_id'
+      : target.kind === 'group' ? 'group_id' : 'channel_id';
+    let pollBusy = false;
+    const syncNewOnly = async () => {
+      if (pollBusy || activeTargetRef.current?.id !== target.id) return;
+      pollBusy = true;
+      try {
+        if (!messageCursorRef.current[key]) await loadMessages(target, 'initial');
+        else await loadMessages(target, 'delta');
+      } finally { pollBusy = false; }
+    };
+
+    const applyMessageEvent = async (payload: any) => {
+      if (activeTargetRef.current?.id !== target.id) return;
+      const row = payload.eventType === 'DELETE' ? payload.old : payload.new;
+      if (!row?.id) return;
+      if (payload.eventType === 'DELETE' || row.deleted_at) {
+        setMessages((items: ChatMessage[]) => items.filter(item => item.id !== row.id));
+        return;
+      }
+      let author = profileCache.current[row.sender_id] || null;
+      if (!author && row.sender_id) {
+        const lookup = await db.from('profiles')
+          .select('id,username,display_name,avatar_url,role,is_verified,vip_until')
+          .eq('id', row.sender_id).maybeSingle();
+        if (lookup.data) { author = lookup.data as Person; profileCache.current[row.sender_id] = author; }
+      }
+      let attachmentUrl: string | null = null;
+      if (row.attachment_path) {
+        const signed = await db.storage.from('nexor-media').createSignedUrl(row.attachment_path, 3600);
+        attachmentUrl = signed.data?.signedUrl || null;
+      }
+      if (activeTargetRef.current?.id !== target.id) return;
+      const nextMessage: ChatMessage = { ...row, profile: author, attachment_url: attachmentUrl, readByPeer: false };
+      setMessages((items: ChatMessage[]) => {
+        const merged = mergeChatMessages(items, [nextMessage]);
+        return merged;
+      });
+      const currentCursor = messageCursorRef.current[key];
+      if (!currentCursor || new Date(row.created_at).getTime() > new Date(currentCursor).getTime()) {
+        messageCursorRef.current[key] = row.created_at;
+      }
+      if (selectedDmIsOpen(target)) {
+        setDms((items: any[]) => items.map(item => item.id === target.id ? {
+          ...item, last_message: row, updated_at: row.created_at, unread: 0
+        } : item));
+      }
+    };
+    let liveChannel = db.channel('nexor-' + target.kind + '-' + target.id)
+      .on('postgres_changes', { event: '*', schema: 'public', table, filter: column + '=eq.' + target.id }, applyMessageEvent);
+    if (target.kind === 'dm') {
+      liveChannel = liveChannel.on('postgres_changes', {
+        event: 'UPDATE', schema: 'public', table: 'conversation_members', filter: 'conversation_id=eq.' + target.id
+      }, (payload: any) => {
+        if (payload.new?.user_id === session.user.id || !payload.new?.last_read_at) return;
+        const readAt = new Date(payload.new.last_read_at).getTime();
+        setMessages((items: ChatMessage[]) => items.map(item =>
+          item.sender_id === session.user.id && new Date(item.created_at).getTime() <= readAt ? { ...item, readByPeer: true } : item
+        ));
+      });
+    }
+    activeChannel.current = liveChannel.subscribe((status: string) => {
+      if (status === 'SUBSCRIBED') syncNewOnly();
+      else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') setToast('اتصال لحظه‌ای قطع شد؛ دریافت پیام جدید هر ثانیه ادامه دارد.');
+    });
+    const pollTimer = window.setInterval(syncNewOnly, 1000);
+    return () => {
+      window.clearInterval(pollTimer);
+      messageLoadId.current += 1;
+      if (activeChannel.current) { db.removeChannel(activeChannel.current); activeChannel.current = null; }
+      if (activeTargetRef.current?.id === target.id) activeTargetRef.current = null;
+    };
+  }, [target?.id, target?.kind, session?.user.id, loadMessages]);
+
+  const unusedEndMarker = null;
 
   const loadSpaceMembers = useCallback(async (selected: Target | null) => {
     if (!selected || selected.kind === 'dm') { setSpaceMembers([]); return; }
