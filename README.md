@@ -38,7 +38,7 @@ Phone OTP is a real provider-backed flow; it does not generate fake codes. In Su
 4. Confirm the correct countries/phone-number format are allowed.
 5. Test with a phone number you control.
 
-The existing owner account was placed in public.admin_roles as the single owner. Do not change roles by directly editing profiles.role; owner RPCs check the protected owner registry.
+The existing owner account was placed in public.admin_roles as the single owner. That Auth user currently has no confirmed phone. Use the temporary legacy sign-in path on the website, then the Profile → connect phone panel to verify a number on the same account before signing out. This preserves the owner's Auth UUID. Do not create a separate phone account for the owner. Do not change roles by directly editing profiles.role; owner RPCs check the protected owner registry.
 
 ## Local web development
 
