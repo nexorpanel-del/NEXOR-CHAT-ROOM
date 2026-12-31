@@ -10,7 +10,14 @@
     <title>NEXOR CHAT</title>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div id="nexor-boot-fallback" role="status" style="min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:28px;text-align:center;background:#080d18;color:#e9eef8;font-family:system-ui,Tahoma,Arial,sans-serif">
+        <div style="width:54px;height:54px;border-radius:17px;display:grid;place-items:center;background:linear-gradient(145deg,#6e65c5,#327d9f);font-size:27px;font-weight:900">N</div>
+        <strong style="font-size:19px;letter-spacing:2px">NEXOR CHAT</strong>
+        <span style="color:#91a0b8;font-size:13px;line-height:1.9">در حال بارگذاری برنامه…</span>
+        <noscript><span style="color:#ffb4c8">برای اجرای برنامه، JavaScript مرورگر باید فعال باشد.</span></noscript>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
