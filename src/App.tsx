@@ -1114,6 +1114,7 @@ export default function App() {
         if (error) throw error;
         setReportBotTarget(null);
         setCompose('');
+        setFile(null);
         setToast('گزارش به مالک ارسال شد. ممنون از اطلاع‌رسانی شما.');
       } catch (error: any) {
         setToast('ارسال گزارش ناموفق بود: ' + (error?.message || 'خطای نامشخص'));
@@ -1647,6 +1648,7 @@ export default function App() {
         <div className="border-t border-white/10 bg-[#0d0f1e]/85 p-3 sm:px-7 sm:py-4">
           {!target.joined && target.kind!=='dm' ? <div className="rounded-xl border border-amber-300/15 bg-amber-300/5 p-3 text-center text-xs text-amber-100/80">برای ارسال پیام ابتدا عضو این فضا شو.</div> :
           !isChannelWriter ? <div className="rounded-xl border border-sky-300/15 bg-sky-300/5 p-3 text-center text-xs text-sky-100/80">فقط مالک یا مدیر کانال می‌تواند پست منتشر کند.</div> :
+          <>
           {replyTarget && <div className="mb-2 flex flex-wrap items-center gap-2 rounded-xl border border-violet-300/20 bg-violet-500/10 p-2 text-[11px]">
             <span className="min-w-0 flex-1 truncate">↩ پاسخ به: {replyTarget.profile?.display_name || '@' + (replyTarget.profile?.username || 'کاربر')}</span>
             <button className="btn-soft text-[10px]" onClick={() => { setReportBotTarget(replyTarget); setReplyTarget(null); setCompose(''); setToast('🤖 ربات گزارش: لطفاً متن خود را بنویسید.'); }}><Bot size={13}/> ربات گزارش</button>
@@ -1664,8 +1666,9 @@ export default function App() {
               {file && <div className="mb-1 flex items-center gap-2 text-[10px] text-violet-200">{file.name}<button onClick={()=>setFile(null)}><X size={12}/></button></div>}
               <textarea rows={1} className="max-h-28 min-h-10 w-full resize-y bg-transparent px-2 py-2 text-xs text-white outline-none placeholder:text-slate-600" value={compose} onChange={e=>setCompose(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();sendMessage();}}} placeholder={reportBotTarget ? 'متن گزارش را بنویس…' : replyTarget ? 'پاسخ خود را بنویس…' : 'پیام خود را بنویس…'}/>
             </div>
-            <button className="btn-primary grid h-10 w-11 flex-shrink-0 place-items-center p-0" onClick={sendMessage} disabled={sending||(!compose.trim()&&!file)}><Send size={17}/></button>
-          </div>}
+            <button className="btn-primary grid h-10 w-11 flex-shrink-0 place-items-center p-0" onClick={sendMessage} disabled={sending || (reportBotTarget ? !compose.trim() : (!compose.trim() && !file))}><Send size={17}/></button>
+          </div>
+          </>}
           <div className="mt-2 text-center text-[9px] muted">پیام‌های گفتگو به‌صورت پیوسته همگام‌سازی می‌شوند.</div>
         </div>
       </section> : <section className="scrollbar flex-1 overflow-y-auto p-4 sm:p-7">
