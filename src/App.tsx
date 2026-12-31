@@ -522,6 +522,8 @@ export default function App() {
     let pollBusy = false;
     const syncNewOnly = async () => {
       if (pollBusy || !activeTargetMatches(activeTargetRef.current, target)) return;
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       pollBusy = true;
       try {
         if (!messageCursorRef.current[key]) await loadMessages(target, 'initial');
@@ -585,8 +587,15 @@ export default function App() {
       else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') setToast('اتصال لحظه‌ای قطع شد؛ دریافت پیام جدید هر ثانیه ادامه دارد.');
     });
     const pollTimer = window.setInterval(syncNewOnly, 1000);
+    window.addEventListener('online', syncNewOnly);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') syncNewOnly();
+    };
+    document.addEventListener('visibilitychange', onVisible);
     return () => {
       window.clearInterval(pollTimer);
+      window.removeEventListener('online', syncNewOnly);
+      document.removeEventListener('visibilitychange', onVisible);
       messageLoadId.current += 1;
       if (activeChannel.current) { db.removeChannel(activeChannel.current); activeChannel.current = null; }
       if (activeTargetMatches(activeTargetRef.current, target)) activeTargetRef.current = null;
