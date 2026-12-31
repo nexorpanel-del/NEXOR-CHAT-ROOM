@@ -1102,7 +1102,7 @@ export default function App() {
     const table = target.kind === 'dm' ? 'private_messages' : target.kind === 'group' ? 'group_messages' : 'channel_messages';
     const { error } = await db.from(table).update({ deleted_at: new Date().toISOString(), body: 'پیام حذف شد' }).eq('id', message.id);
     if (error) setToast('حذف پیام انجام نشد: ' + error.message);
-    else loadMessages(target);
+    else setMessages(items => items.filter(item => item.id !== message.id));
   };
 
   const loadAdmin = useCallback(async () => {
