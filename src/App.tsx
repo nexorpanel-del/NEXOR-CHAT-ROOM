@@ -1341,6 +1341,10 @@ export default function App() {
     }
 
     let avatarUrl = profile?.avatar_url || null;
+    if (avatarFile && !activePremium(profile?.premium_until)) {
+      setToast('تغییر عکس پروفایل فقط برای کاربران پرمیوم فعال است.');
+      return;
+    }
     if (avatarFile) {
       const ext = (avatarFile.name.split('.').pop() || 'jpg').replace(/[^a-z0-9]/gi, '');
       const path = session.user.id + '/avatar-' + Date.now() + '.' + ext;
@@ -1458,6 +1462,10 @@ export default function App() {
         if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') throw new Error('protocol');
         externalLink = parsed.toString();
       } catch { setToast('لینک بیرونی معتبر نیست؛ از https:// یا http:// استفاده کن.'); return; }
+    }
+    if (spaceAvatarFile && !activePremium(profile?.premium_until)) {
+      setToast('تغییر عکس گروه یا کانال فقط برای کاربران پرمیوم فعال است.');
+      return;
     }
     setSpaceSaving(true);
     let uploadedAvatarPath: string | null = null;
@@ -2013,7 +2021,9 @@ export default function App() {
                 <label className="text-xs muted">بیوگرافی</label>
                 <textarea className="input min-h-24 resize-y" value={bio} onChange={e => setBio(e.target.value)} maxLength={250} />
                 <label className="text-xs muted">عکس پروفایل</label>
-                <input className="input text-xs" type="file" accept="image/*" onChange={e => setAvatarFile(e.target.files?.[0] || null)} />
+                {isPremium
+                  ? <input className="input text-xs" type="file" accept="image/jpeg,image/png,image/webp,image/gif" onChange={e => setAvatarFile(e.target.files?.[0] || null)} />
+                  : <div className="flex items-center gap-2 rounded-xl border border-amber-300/20 bg-amber-300/5 p-3 text-xs text-amber-100/90"><Lock size={15}/><span>آپلود و تغییر عکس پروفایل مخصوص کاربران پرمیوم است.</span></div>}
                 <div className="flex flex-wrap gap-2">
                   <button className="btn-primary" onClick={saveProfile}>ذخیره تغییرات</button>
                   <button className="btn-soft flex items-center gap-2" onClick={copyProfileLink}><Copy size={14} /> کپی لینک پروفایل</button>
@@ -2024,7 +2034,7 @@ export default function App() {
                 <p className="mb-3 text-[10px] muted">رنگ دلخواهت را انتخاب کن؛ تنظیم فقط برای همین دستگاه و حساب مرورگر ذخیره می‌شود.</p>
                 <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
                   {CHAT_THEMES.map(item => <button key={item.id} onClick={() => setTheme(item.id)}
-                    className={'flex items-center gap-2 rounded-xl border p-3 text-right text-xs ' + (theme === item.id ? 'border-white/50 bg-white/10' : 'border-white/10 bg-black/5')}>
+                    className={'theme-option flex items-center gap-2 rounded-xl border p-3 text-right text-xs ' + (theme === item.id ? 'is-active' : '')}>
                     <span className="h-6 w-6 rounded-full border border-white/30" style={{ background: 'linear-gradient(135deg,' + item.accent + ',' + item.secondary + ')' }}/>
                     <span className="flex-1">{item.name}</span>
                     {theme === item.id && <Check size={14}/>}
@@ -2133,8 +2143,11 @@ export default function App() {
           <div className="flex items-center gap-3 rounded-2xl border border-white/10 bg-black/15 p-3">
             <SpaceAvatar path={target.avatarPath} kind={target.kind} size={58}/>
             <div className="min-w-0 flex-1"><div className="text-xs font-bold">تصویر پروفایل فضا</div><div className="mt-1 text-[10px] muted">JPG، PNG، WEBP یا GIF · حداکثر ۱۰ مگابایت</div></div>
-            <label className="btn-soft cursor-pointer text-[10px]">انتخاب عکس<input type="file" accept="image/jpeg,image/png,image/webp,image/gif" className="hidden" onChange={e=>setSpaceAvatarFile(e.target.files?.[0]||null)}/></label>
+            {isPremium
+              ? <label className="btn-soft cursor-pointer text-[10px]">انتخاب عکس<input type="file" accept="image/jpeg,image/png,image/webp,image/gif" className="hidden" onChange={e=>setSpaceAvatarFile(e.target.files?.[0]||null)}/></label>
+              : <span className="inline-flex items-center gap-1 rounded-lg border border-amber-300/20 bg-amber-300/5 px-2 py-2 text-[10px] text-amber-100"><Lock size={13}/> پرمیوم</span>}
           </div>
+          {!isPremium && <div className="rounded-xl border border-amber-300/15 bg-amber-300/5 p-3 text-[10px] leading-6 text-amber-100/80">تغییر تصویر گروه و کانال فقط برای کاربران پرمیوم فعال است. سایر مشخصات فضا همچنان قابل ویرایش است.</div>}
           {spaceAvatarFile && <div className="text-[10px] text-violet-200">عکس جدید: {spaceAvatarFile.name}</div>}
           <div><label className="mb-1.5 block text-xs muted">نام فضا</label><input className="input" value={spaceEditorName} onChange={e=>setSpaceEditorName(e.target.value)} maxLength={60} required/></div>
           <div><label className="mb-1.5 block text-xs muted">شناسه و لینک عمومی</label><input className="input text-left" dir="ltr" value={spaceEditorSlug} onChange={e=>setSpaceEditorSlug(e.target.value)} maxLength={48} placeholder="my_nexor_space" required/><p className="mt-1 text-[9px] muted">فقط حروف انگلیسی کوچک، عدد، خط تیره و زیرخط.</p></div>
