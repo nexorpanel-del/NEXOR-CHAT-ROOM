@@ -20,6 +20,9 @@ permissions:
 jobs:
   build-apk:
     runs-on: ubuntu-latest
+    env:
+      VITE_SUPABASE_URL: https://xupptsvdkrwzggptsqlv.supabase.co
+      VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_DpjffyB-OVh7KmqCArAJiA_4mjMq3lS
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -29,6 +32,13 @@ jobs:
           node-version: 22
       - name: Install dependencies
         run: npm install
+      - name: Verify public Supabase configuration
+        run: |
+          test -n "$VITE_SUPABASE_URL"
+          case "$VITE_SUPABASE_PUBLISHABLE_KEY" in
+            sb_publishable_*) echo "Supabase publishable key is configured." ;;
+            *) echo "Supabase publishable key is missing or invalid." >&2; exit 1 ;;
+          esac
       - name: Build React web app
         run: npm run build
       - name: Generate Android native project
