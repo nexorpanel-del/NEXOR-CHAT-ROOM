@@ -181,28 +181,44 @@ export default function App() {
 
   const refreshLists = useCallback(async (userId: string) => {
     try {
-      const [memberRows, groupRows, channelRows, convRows, channelMembers, noticeRows] = await Promise.all([
+      const [memberRows, groupRows, channelRows, convRows, channelMembers, noticeRows, groupRecentRows, channelRecentRows] = await Promise.all([
         db.from('group_members').select('group_id,role,last_read_at').eq('user_id', userId),
         db.from('groups').select('id,name,slug,description,is_public,owner_id,created_at').order('created_at', { ascending: false }).limit(100),
         db.from('channels').select('id,name,slug,description,is_public,owner_id,created_at').order('created_at', { ascending: false }).limit(100),
         db.from('conversation_members').select('conversation_id,last_read_at').eq('user_id', userId),
         db.from('channel_members').select('channel_id,role,last_read_at').eq('user_id', userId),
-        db.from('announcements').select('id,title,body,created_at').eq('is_published', true).order('created_at', { ascending: false }).limit(5)
+        db.from('announcements').select('id,title,body,created_at').eq('is_published', true).order('created_at', { ascending: false }).limit(5),
+        db.from('group_messages').select('id,group_id,sender_id,body,created_at').is('deleted_at', null).order('created_at', { ascending: false }).limit(1000),
+        db.from('channel_messages').select('id,channel_id,sender_id,body,created_at').is('deleted_at', null).order('created_at', { ascending: false }).limit(1000)
       ]);
 
       if (!memberRows.error && !groupRows.error) {
         const membershipMap: Record<string, any> = {};
         (memberRows.data || []).forEach((row: any) => { membershipMap[row.group_id] = row; });
+        const latestByGroup: Record<string, any> = {};
+        (groupRecentRows.data || []).forEach((message: any) => {
+          if (!latestByGroup[message.group_id]) latestByGroup[message.group_id] = message;
+        });
         setGroups((groupRows.data || []).map((group: any) => ({
-          ...group, membership: membershipMap[group.id] || null
+          ...group,
+          membership: membershipMap[group.id] || null,
+          last_message: latestByGroup[group.id] || null,
+          last_activity_at: latestByGroup[group.id]?.created_at || group.created_at
         })));
       } else console.warn('NEXOR groups were kept from local cache:', memberRows.error || groupRows.error);
 
       if (!channelRows.error && !channelMembers.error) {
         const membershipMap: Record<string, any> = {};
         (channelMembers.data || []).forEach((row: any) => { membershipMap[row.channel_id] = row; });
+        const latestByChannel: Record<string, any> = {};
+        (channelRecentRows.data || []).forEach((message: any) => {
+          if (!latestByChannel[message.channel_id]) latestByChannel[message.channel_id] = message;
+        });
         setChannels((channelRows.data || []).map((channel: any) => ({
-          ...channel, membership: membershipMap[channel.id] || null
+          ...channel,
+          membership: membershipMap[channel.id] || null,
+          last_message: latestByChannel[channel.id] || null,
+          last_activity_at: latestByChannel[channel.id]?.created_at || channel.created_at
         })));
       } else console.warn('NEXOR channels were kept from local cache:', channelRows.error || channelMembers.error);
 
@@ -1173,14 +1189,14 @@ export default function App() {
     }));
     groups.forEach((g: any) => entries.push({
       key: 'group-' + g.id, kind: 'group', title: g.name,
-      preview: g.description || (g.membership ? 'گروه گفتگوی NEXOR' : 'گروه عمومی'),
-      timestamp: g.created_at, unread: 0,
+      preview: g.last_message?.body || g.description || (g.membership ? 'گروه گفتگوی NEXOR' : 'گروه عمومی'),
+      timestamp: g.last_activity_at || g.last_message?.created_at || g.created_at, unread: 0,
       target: { id: g.id, kind: 'group', title: g.name, isPublic: g.is_public, joined: !!g.membership, role: g.membership?.role }
     }));
     channels.forEach((c: any) => entries.push({
       key: 'channel-' + c.id, kind: 'channel', title: c.name,
-      preview: c.description || (c.membership ? 'کانال اطلاع‌رسانی' : 'کانال عمومی'),
-      timestamp: c.created_at, unread: 0,
+      preview: c.last_message?.body || c.description || (c.membership ? 'کانال اطلاع‌رسانی' : 'کانال عمومی'),
+      timestamp: c.last_activity_at || c.last_message?.created_at || c.created_at, unread: 0,
       target: { id: c.id, kind: 'channel', title: c.name, isPublic: c.is_public, joined: !!c.membership, role: c.membership?.role }
     }));
     return entries.filter(item => inboxFilter === 'all' || item.kind === inboxFilter)
