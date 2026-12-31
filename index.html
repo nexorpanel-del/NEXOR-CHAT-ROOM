@@ -19,5 +19,18 @@
       </div>
     </div>
     <script type="module" src="/src/main.tsx"></script>
+    <script>
+      // If the module bundle itself fails to load, replace the static spinner with a useful diagnosis.
+      window.setTimeout(function () {
+        var fallback = document.getElementById('nexor-boot-fallback');
+        if (!fallback) return;
+        var status = fallback.querySelector('span');
+        if (status) status.textContent = 'فایل اصلی برنامه اجرا نشد. مسیر یا بارگذاری JavaScript را بررسی کن.';
+        var detail = document.createElement('small');
+        detail.style.cssText = 'max-width:90%;color:#ffb4c8;font-size:11px;direction:ltr;overflow-wrap:anywhere';
+        detail.textContent = 'App: ' + new URL('./assets/nexor-app.js', window.location.href).pathname;
+        fallback.appendChild(detail);
+      }, 12000);
+    </script>
   </body>
 </html>
