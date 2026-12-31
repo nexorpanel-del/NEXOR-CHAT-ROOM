@@ -38,6 +38,7 @@ type ChatMessage = {
   deleted_at?: string | null;
   attachment_path?: string | null;
   attachment_type?: string | null;
+  readByPeer?: boolean;
   profile?: Person | null;
 };
 
@@ -158,10 +159,16 @@ export default function App() {
       .select('id,username,display_name,avatar_url,is_verified,vip_until,bio').in('id', peerIds) : { data: [] };
     const peopleMap: Record<string, Person> = {};
     (people.data || []).forEach((p: Person) => { peopleMap[p.id] = p; });
-    setDms((conversations.data || []).map((c: any) => {
+    const dmItems = await Promise.all((conversations.data || []).map(async (c: any) => {
       const peerId = c.participant_a === userId ? c.participant_b : c.participant_a;
-      return { ...c, peerId, peer: peopleMap[peerId] || null };
+      const ownMembership = (convRows.data || []).find((m: any) => m.conversation_id === c.id);
+      let unreadQuery = db.from('private_messages').select('id', { count: 'exact', head: true })
+        .eq('conversation_id', c.id).neq('sender_id', userId);
+      if (ownMembership?.last_read_at) unreadQuery = unreadQuery.gt('created_at', ownMembership.last_read_at);
+      const unreadResult = await unreadQuery;
+      return { ...c, peerId, peer: peopleMap[peerId] || null, unread: unreadResult.count || 0 };
     }));
+    setDms(dmItems);
   }, []);
 
   const loadProfile = useCallback(async (userId: string) => {
@@ -190,15 +197,28 @@ export default function App() {
       .is('deleted_at', null).order('created_at', { ascending: true }).limit(250);
     if (error) { setToast('بارگذاری پیام‌ها ناموفق بود: ' + error.message); setMessages([]); return; }
     const rows = data || [];
+    let peerLastReadAt: string | null = null;
+    if (selected.kind === 'dm') {
+      const { data: peerMembership } = await db.from('conversation_members')
+        .select('user_id,last_read_at').eq('conversation_id', selected.id)
+        .neq('user_id', session?.user.id).maybeSingle();
+      peerLastReadAt = peerMembership?.last_read_at || null;
+    }
     const senderIds = Array.from(new Set(rows.map((m: any) => m.sender_id).filter(Boolean)));
     const { data: people } = senderIds.length ? await db.from('profiles')
       .select('id,username,display_name,avatar_url,role,is_verified,vip_until').in('id', senderIds) : { data: [] };
     const map: Record<string, Person> = {};
     (people || []).forEach((p: Person) => { map[p.id] = p; });
-    setMessages(rows.map((m: any) => ({ ...m, profile: map[m.sender_id] || null })));
+    setMessages(rows.map((m: any) => ({
+      ...m,
+      profile: map[m.sender_id] || null,
+      readByPeer: !!peerLastReadAt && m.sender_id === session?.user.id
+        && new Date(peerLastReadAt).getTime() >= new Date(m.created_at).getTime()
+    })));
     if (selected.kind === 'dm') {
       await db.from('conversation_members').update({ last_read_at: new Date().toISOString() })
         .eq('conversation_id', selected.id).eq('user_id', session?.user.id);
+      setDms((items: any[]) => items.map(item => item.id === selected.id ? { ...item, unread: 0 } : item));
     } else if (selected.kind === 'group') {
       await db.from('group_members').update({ last_read_at: new Date().toISOString() })
         .eq('group_id', selected.id).eq('user_id', session?.user.id);
@@ -303,9 +323,17 @@ export default function App() {
     if (activeChannel.current) db.removeChannel(activeChannel.current);
     const table = target.kind === 'dm' ? 'private_messages' : target.kind === 'group' ? 'group_messages' : 'channel_messages';
     const column = target.kind === 'dm' ? 'conversation_id' : target.kind === 'group' ? 'group_id' : 'channel_id';
-    activeChannel.current = db.channel('nexor-' + target.kind + '-' + target.id)
-      .on('postgres_changes', { event: '*', schema: 'public', table, filter: column + '=eq.' + target.id }, () => loadMessages(target))
-      .subscribe();
+    let liveChannel = db.channel('nexor-' + target.kind + '-' + target.id)
+      .on('postgres_changes', { event: '*', schema: 'public', table, filter: column + '=eq.' + target.id }, () => loadMessages(target));
+    if (target.kind === 'dm') {
+      liveChannel = liveChannel.on('postgres_changes', {
+        event: 'UPDATE', schema: 'public', table: 'conversation_members',
+        filter: 'conversation_id=eq.' + target.id
+      }, (payload: any) => {
+        if (payload.new?.user_id !== session.user.id) loadMessages(target);
+      });
+    }
+    activeChannel.current = liveChannel.subscribe();
     return () => {
       if (activeChannel.current) {
         db.removeChannel(activeChannel.current);
@@ -715,6 +743,7 @@ export default function App() {
         }, 'inbox')} className={'sidebar-item flex w-full items-center gap-2 rounded-xl p-2 text-right ' + (target?.id === dm.id ? 'bg-violet-500/15' : 'hover:bg-white/5')}>
           <Avatar person={dm.peer} size={35} />
           <span className="sidebar-copy min-w-0 flex-1 truncate text-xs">{dm.peer?.display_name || '@' + dm.peer?.username}</span>
+          {dm.unread > 0 && <span className="rounded-full bg-violet-500 px-1.5 py-0.5 text-[9px] font-bold text-white">{dm.unread > 99 ? '99+' : dm.unread}</span>}
           {dm.peer?.is_verified && <BadgeCheck size={13} className="text-sky-300" />}
         </button>)}
         <div className="sidebar-label mt-5 px-2 text-[10px] font-bold tracking-widest text-slate-500">گروه‌ها</div>
@@ -799,7 +828,7 @@ export default function App() {
                   <b className="text-xs">{author?.display_name || '@'+(author?.username||'کاربر')}</b>
                   <UserBadges person={author}/>
                   <time className="text-[9px] muted">{timeLabel(message.created_at)}</time>
-                  {mine && <span className="text-[9px] text-violet-300"><CheckCheck size={12}/></span>}
+                  {mine && <span className="text-[9px] text-violet-300">{message.readByPeer ? <CheckCheck size={12}/> : <Check size={12}/>}</span>}
                 </div>
                 {message.body && <p className="mt-2 whitespace-pre-wrap text-xs leading-7 text-slate-100">{message.body}</p>}
                 {message.attachment_path && <MediaAttachment path={message.attachment_path} type={message.attachment_type}/>}
