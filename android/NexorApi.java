@@ -12,7 +12,10 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.net.URLEncoder;
 import java.security.KeyStore;
+import java.text.SimpleDateFormat;
+import java.util.Date;
 import java.util.Locale;
+import java.util.TimeZone;
 
 import javax.crypto.Cipher;
 import javax.crypto.KeyGenerator;
@@ -24,8 +27,8 @@ import org.json.JSONObject;
 
 /**
  * NEXOR CHAT Supabase REST bridge.
- * Java 7 syntax. Call network methods from a background thread / AsyncTask.
- * Public publishable key only. Never put a service_role/secret key in an APK.
+ * Java 7 syntax. Run network methods on a background thread / AsyncTask.
+ * This class uses only the public publishable API key.
  */
 public class NexorApi {
     public static final String SUPABASE_URL = "https://xupptsvdkrwzggptsqlv.supabase.co";
@@ -39,17 +42,17 @@ public class NexorApi {
     public static String refreshToken = "";
     public static String userId = "";
 
-    private static String encode(String value) throws Exception {
+    private static String enc(String value) throws Exception {
         return URLEncoder.encode(value, "UTF-8");
     }
 
-    private static String encodePath(String path) throws Exception {
+    private static String encPath(String path) throws Exception {
         String[] parts = path.split("/");
         StringBuilder result = new StringBuilder();
         int i;
         for (i = 0; i < parts.length; i++) {
             if (i > 0) result.append("/");
-            result.append(encode(parts[i]));
+            result.append(enc(parts[i]));
         }
         return result.toString();
     }
@@ -98,23 +101,27 @@ public class NexorApi {
             wrapper.put("rows", new JSONArray(responseText));
             return wrapper;
         }
+        if (responseText.startsWith("\"")) {
+            JSONObject wrapper = new JSONObject();
+            wrapper.put("value", new JSONArray("[" + responseText + "]").get(0));
+            return wrapper;
+        }
         return new JSONObject(responseText);
     }
 
     private static JSONObject authRequest(String path, JSONObject body) throws Exception {
-        // Auth endpoints use the publishable key for apikey and anonymous bearer.
-        String oldAccess = accessToken;
+        String previous = accessToken;
         accessToken = "";
         try {
             return request("POST", path, body);
         } finally {
-            accessToken = oldAccess;
+            accessToken = previous;
         }
     }
 
     public static JSONObject requestPhoneOtp(String phone, String username) throws Exception {
         if (phone == null || !phone.matches("\\+[1-9][0-9]{7,14}")) {
-            throw new Exception("Phone must be in international E.164 format, e.g. +994501234567");
+            throw new Exception("Use international phone format, e.g. +994501234567");
         }
         JSONObject data = new JSONObject();
         data.put("phone", phone);
@@ -129,7 +136,7 @@ public class NexorApi {
 
     public static JSONObject verifyPhoneOtp(String phone, String sixDigitCode) throws Exception {
         if (sixDigitCode == null || !sixDigitCode.matches("[0-9]{6}")) {
-            throw new Exception("OTP must contain 6 digits");
+            throw new Exception("OTP must contain exactly 6 digits");
         }
         JSONObject data = new JSONObject();
         data.put("phone", phone);
@@ -159,13 +166,11 @@ public class NexorApi {
     }
 
     public static void signOut() throws Exception {
-        if (accessToken != null && accessToken.length() > 0) {
-            try {
+        try {
+            if (accessToken != null && accessToken.length() > 0) {
                 request("POST", "/auth/v1/logout", new JSONObject());
-            } finally {
-                clearSessionValues();
             }
-        } else {
+        } finally {
             clearSessionValues();
         }
     }
@@ -178,12 +183,12 @@ public class NexorApi {
 
     private static SecretKey getOrCreateKey() throws Exception {
         if (Build.VERSION.SDK_INT < 23) {
-            throw new Exception("Android Keystore session storage requires Android 6.0 or newer.");
+            throw new Exception("Android Keystore session encryption requires Android 6.0+.");
         }
-        KeyStore keyStore = KeyStore.getInstance("AndroidKeyStore");
-        keyStore.load(null);
-        if (keyStore.containsAlias(KEY_ALIAS)) {
-            return (SecretKey) keyStore.getKey(KEY_ALIAS, null);
+        KeyStore store = KeyStore.getInstance("AndroidKeyStore");
+        store.load(null);
+        if (store.containsAlias(KEY_ALIAS)) {
+            return (SecretKey) store.getKey(KEY_ALIAS, null);
         }
         KeyGenerator generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore");
         generator.init(new KeyGenParameterSpec.Builder(KEY_ALIAS,
@@ -196,7 +201,6 @@ public class NexorApi {
     }
 
     public static void saveSession(Context context) throws Exception {
-        if (Build.VERSION.SDK_INT < 23) throw new Exception("Secure session storage requires Android 6+.");
         JSONObject state = new JSONObject();
         state.put("access_token", accessToken);
         state.put("refresh_token", refreshToken);
@@ -204,8 +208,7 @@ public class NexorApi {
         Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
         cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey());
         byte[] encrypted = cipher.doFinal(state.toString().getBytes("UTF-8"));
-        SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-        prefs.edit()
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putString(PREF_SESSION, Base64.encodeToString(encrypted, Base64.NO_WRAP))
             .putString(PREF_IV, Base64.encodeToString(cipher.getIV(), Base64.NO_WRAP))
             .commit();
@@ -225,9 +228,7 @@ public class NexorApi {
         accessToken = state.optString("access_token", "");
         refreshToken = state.optString("refresh_token", "");
         userId = state.optString("user_id", "");
-        if (accessToken.length() == 0 && refreshToken.length() > 0) {
-            refreshSession();
-        }
+        if (accessToken.length() == 0 && refreshToken.length() > 0) refreshSession();
         return accessToken.length() > 0;
     }
 
@@ -236,20 +237,15 @@ public class NexorApi {
         clearSessionValues();
     }
 
-    private static JSONArray rows(String method, String path, JSONObject body) throws Exception {
-        return request(method, path, body).optJSONArray("rows") == null
-            ? new JSONArray() : request(method, path, body).getJSONArray("rows");
-    }
-
     public static JSONArray getMyProfile() throws Exception {
         if (userId.length() == 0) throw new Exception("No signed-in user");
-        String path = "/rest/v1/profiles?id=eq." + encode(userId)
+        String path = "/rest/v1/profiles?id=eq." + enc(userId)
             + "&select=id,username,display_name,avatar_url,bio,role,is_verified,vip_until,is_banned";
         return request("GET", path, null).getJSONArray("rows");
     }
 
     public static JSONArray searchUsers(String query) throws Exception {
-        String q = encode("*" + query + "*");
+        String q = enc("*" + query + "*");
         String path = "/rest/v1/profiles?or=(username.ilike." + q + ",display_name.ilike." + q + ")"
             + "&select=id,username,display_name,avatar_url,bio,is_verified,vip_until&limit=30";
         return request("GET", path, null).getJSONArray("rows");
@@ -261,23 +257,22 @@ public class NexorApi {
         patch.put("display_name", displayName);
         patch.put("bio", bio);
         if (avatarUrl != null) patch.put("avatar_url", avatarUrl);
-        return request("PATCH", "/rest/v1/profiles?id=eq." + encode(userId), patch);
+        return request("PATCH", "/rest/v1/profiles?id=eq." + enc(userId), patch);
     }
 
     public static JSONArray getPrivateConversations() throws Exception {
-        return request("GET", "/rest/v1/conversation_members?user_id=eq." + encode(userId)
+        return request("GET", "/rest/v1/conversation_members?user_id=eq." + enc(userId)
             + "&select=conversation_id,last_read_at&order=joined_at.desc", null).getJSONArray("rows");
     }
 
     public static String createPrivateConversation(String otherUserId) throws Exception {
         JSONObject data = new JSONObject();
         data.put("p_other_user", otherUserId);
-        JSONObject result = request("POST", "/rest/v1/rpc/create_private_conversation", data);
-        return result.optString("", result.toString().replace("\"", ""));
+        return rpcValue("create_private_conversation", data);
     }
 
     public static JSONArray getPrivateMessages(String conversationId) throws Exception {
-        String path = "/rest/v1/private_messages?conversation_id=eq." + encode(conversationId)
+        String path = "/rest/v1/private_messages?conversation_id=eq." + enc(conversationId)
             + "&deleted_at=is.null&select=id,conversation_id,sender_id,body,attachment_path,attachment_type,created_at,edited_at"
             + "&order=created_at.asc&limit=200";
         return request("GET", path, null).getJSONArray("rows");
@@ -300,7 +295,7 @@ public class NexorApi {
         data.put("p_name", name);
         data.put("p_description", description);
         data.put("p_is_public", isPublic);
-        return rpcUuid("create_group", data);
+        return rpcValue("create_group", data);
     }
 
     public static void joinPublicGroup(String groupId) throws Exception {
@@ -310,7 +305,7 @@ public class NexorApi {
     }
 
     public static JSONArray getGroupMessages(String groupId) throws Exception {
-        String path = "/rest/v1/group_messages?group_id=eq." + encode(groupId)
+        String path = "/rest/v1/group_messages?group_id=eq." + enc(groupId)
             + "&deleted_at=is.null&select=id,group_id,sender_id,body,attachment_path,attachment_type,created_at,edited_at"
             + "&order=created_at.asc&limit=200";
         return request("GET", path, null).getJSONArray("rows");
@@ -333,7 +328,7 @@ public class NexorApi {
         data.put("p_name", name);
         data.put("p_description", description);
         data.put("p_is_public", isPublic);
-        return rpcUuid("create_channel", data);
+        return rpcValue("create_channel", data);
     }
 
     public static void joinPublicChannel(String channelId) throws Exception {
@@ -343,7 +338,7 @@ public class NexorApi {
     }
 
     public static JSONArray getChannelMessages(String channelId) throws Exception {
-        String path = "/rest/v1/channel_messages?channel_id=eq." + encode(channelId)
+        String path = "/rest/v1/channel_messages?channel_id=eq." + enc(channelId)
             + "&deleted_at=is.null&select=id,channel_id,sender_id,body,attachment_path,attachment_type,created_at,edited_at"
             + "&order=created_at.asc&limit=200";
         return request("GET", path, null).getJSONArray("rows");
@@ -357,13 +352,9 @@ public class NexorApi {
         request("POST", "/rest/v1/channel_messages", data);
     }
 
-    private static String rpcUuid(String name, JSONObject data) throws Exception {
+    private static String rpcValue(String name, JSONObject data) throws Exception {
         JSONObject result = request("POST", "/rest/v1/rpc/" + name, data);
-        if (result.has("id")) return result.getString("id");
-        if (result.has("result")) return result.getString("result");
-        String raw = result.toString();
-        if (raw.startsWith("\"") && raw.endsWith("\"")) raw = raw.substring(1, raw.length() - 1);
-        return raw;
+        return result.optString("value", result.toString());
     }
 
     public static String createInvitation(String entityType, String entityId, int maxUses, String expiresAt) throws Exception {
@@ -372,10 +363,7 @@ public class NexorApi {
         data.put("p_entity_id", entityId);
         data.put("p_max_uses", maxUses <= 0 ? JSONObject.NULL : maxUses);
         data.put("p_expires_at", expiresAt == null ? JSONObject.NULL : expiresAt);
-        JSONObject result = request("POST", "/rest/v1/rpc/create_invitation", data);
-        String raw = result.toString();
-        if (raw.startsWith("\"") && raw.endsWith("\"")) raw = raw.substring(1, raw.length() - 1);
-        return raw;
+        return rpcValue("create_invitation", data);
     }
 
     public static JSONObject acceptInvitation(String token) throws Exception {
@@ -385,11 +373,12 @@ public class NexorApi {
     }
 
     public static void upsertOnlinePresence() throws Exception {
+        SimpleDateFormat format = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US);
+        format.setTimeZone(TimeZone.getTimeZone("UTC"));
         JSONObject data = new JSONObject();
         data.put("user_id", userId);
         data.put("room_id", JSONObject.NULL);
-        data.put("last_seen", new java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US)
-            .format(new java.util.Date()));
+        data.put("last_seen", format.format(new Date()));
         data.put("is_online", true);
         URL url = new URL(SUPABASE_URL + "/rest/v1/online_presence?on_conflict=user_id");
         HttpURLConnection c = (HttpURLConnection) url.openConnection();
@@ -408,7 +397,7 @@ public class NexorApi {
     }
 
     public static JSONObject uploadFile(String bucket, String path, byte[] data, String contentType) throws Exception {
-        URL url = new URL(SUPABASE_URL + "/storage/v1/object/" + encode(bucket) + "/" + encodePath(path));
+        URL url = new URL(SUPABASE_URL + "/storage/v1/object/" + enc(bucket) + "/" + encPath(path));
         HttpURLConnection c = (HttpURLConnection) url.openConnection();
         c.setRequestMethod("POST");
         c.setConnectTimeout(20000);
