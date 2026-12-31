@@ -311,7 +311,7 @@ export default function App() {
       setDms(current => {
         const previousById: Record<string, any> = {};
         current.forEach(item => { previousById[item.id] = item; });
-        return items.map(item => {
+        return items.map((item: any) => {
           const previous = previousById[item.id];
           return {
             ...item,
