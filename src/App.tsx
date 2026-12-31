@@ -872,7 +872,7 @@ export default function App() {
             </div>
             <button className="btn-primary grid h-10 w-11 flex-shrink-0 place-items-center p-0" onClick={sendMessage} disabled={sending||(!compose.trim()&&!file)}><Send size={17}/></button>
           </div>}
-          <div className="mt-2 text-center text-[9px] muted">پیام‌ها در Supabase ذخیره و از طریق Realtime همگام می‌شوند.</div>
+          <div className="mt-2 text-center text-[9px] muted">پیام‌های گفتگو به‌صورت پیوسته همگام‌سازی می‌شوند.</div>
         </div>
       </section> : <section className="scrollbar flex-1 overflow-y-auto p-4 sm:p-7">
         {tab==='inbox' && <div className="mx-auto flex min-h-full max-w-3xl flex-col items-center justify-center text-center">
