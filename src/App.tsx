@@ -583,7 +583,7 @@ export default function App() {
       let author = profileCache.current[row.sender_id] || null;
       if (!author && row.sender_id) {
         const lookup = await db.from('profiles')
-          .select('id,username,display_name,avatar_url,role,is_verified,vip_until')
+          .select('id,username,display_name,avatar_url,role,is_verified,vip_until,premium_until')
           .eq('id', row.sender_id).maybeSingle();
         if (lookup.data) { author = lookup.data as Person; profileCache.current[row.sender_id] = author; }
       }
@@ -1055,7 +1055,7 @@ export default function App() {
     try {
       const [byUsername, byName, groupRows, channelRows] = await Promise.all([
         db.from('profiles').select('id,username,display_name,avatar_url,bio,is_verified,vip_until,premium_until,role').ilike('username', '%' + safe + '%').limit(25),
-        db.from('profiles').select('id,username,display_name,avatar_url,bio,is_verified,vip_until,role').ilike('display_name', '%' + safe + '%').limit(25),
+        db.from('profiles').select('id,username,display_name,avatar_url,bio,is_verified,vip_until,premium_until,role').ilike('display_name', '%' + safe + '%').limit(25),
         db.from('groups').select('id,name,slug,description,is_public,owner_id,external_link').eq('is_public', true).ilike('name', '%' + safe + '%').limit(20),
         db.from('channels').select('id,name,slug,description,is_public,owner_id,external_link').eq('is_public', true).ilike('name', '%' + safe + '%').limit(20)
       ]);
