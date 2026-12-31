@@ -1,10 +1,9 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Vazirmatn:wght@400;500;600;700;800;900&display=swap');
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
 :root{
-  font-family:Inter,Vazirmatn,Tahoma,sans-serif;
+  font-family:system-ui,"Noto Sans Arabic",Tahoma,Arial,sans-serif;
   color:#f3f5fb;
   background:#080d18;
   font-synthesis:none;
@@ -30,7 +29,7 @@ button:disabled{cursor:not-allowed;opacity:.48}
   background:linear-gradient(145deg,rgba(19,30,49,.94),rgba(13,21,36,.95));
   border:1px solid var(--line);
   box-shadow:0 18px 60px rgba(0,0,0,.24);
-  backdrop-filter:blur(18px);
+  backdrop-filter:blur(8px);
 }
 .input{
   width:100%;border:1px solid #293750;background:rgba(7,14,26,.74);color:#f3f5fb;
@@ -81,6 +80,8 @@ button:disabled{cursor:not-allowed;opacity:.48}
 .auth-tab.active{background:linear-gradient(110deg,rgba(110,102,201,.34),rgba(53,116,151,.3));color:#fff;border:1px solid rgba(151,162,239,.23);box-shadow:0 5px 18px rgba(0,0,0,.14)}
 .auth-note{border:1px solid rgba(120,154,204,.16);background:rgba(100,133,186,.06);border-radius:13px;padding:12px;color:#a7b7d0;font-size:11px;line-height:2}
 @media(max-width:1023px){.auth-brand-panel{min-height:auto}.auth-layout{max-width:580px}}
+@media(max-width:760px){.glass{backdrop-filter:blur(5px)}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
 @media(max-width:760px){
   .app-grid{grid-template-columns:68px minmax(0,1fr)!important}
   .sidebar-label{display:none}.sidebar-copy{display:none}
