@@ -30,6 +30,10 @@ jobs:
         run: npm install
       - name: Build React web app
         run: npm run build
+      - name: Generate Android native project
+        run: |
+          rm -rf android
+          npx cap add android
       - name: Sync Capacitor
         run: npx cap sync android
       - name: Setup Java
