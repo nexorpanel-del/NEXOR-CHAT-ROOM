@@ -601,67 +601,8 @@ export default function App() {
     };
   }, [session?.user.id]);
 
-  useEffect(() => {
-    if (!target || !session) return;
-    activeTargetRef.current = target;
-    setMessages([]);
-    if (activeChannel.current) db.removeChannel(activeChannel.current);
-    const table = target.kind === 'dm' ? 'private_messages' : target.kind === 'group' ? 'group_messages' : 'channel_messages';
-    const column = target.kind === 'dm' ? 'conversation_id' : target.kind === 'group' ? 'group_id' : 'channel_id';
-    const applyMessageEvent = async (payload: any) => {
-      if (activeTargetRef.current?.id !== target.id) return;
-      const row = payload.eventType === 'DELETE' ? payload.old : payload.new;
-      if (!row?.id) return;
-      if (payload.eventType === 'DELETE' || row.deleted_at) {
-        setMessages((items: ChatMessage[]) => items.filter(item => item.id !== row.id));
-        return;
-      }
-      let author = profileCache.current[row.sender_id] || null;
-      if (!author && row.sender_id) {
-        const lookup = await db.from('profiles').select('id,username,display_name,avatar_url,role,is_verified,vip_until')
-          .eq('id', row.sender_id).maybeSingle();
-        if (lookup.data) { author = lookup.data as Person; profileCache.current[row.sender_id] = author; }
-      }
-      let attachmentUrl: string | null = null;
-      if (row.attachment_path) {
-        const signed = await db.storage.from('nexor-media').createSignedUrl(row.attachment_path, 3600);
-        attachmentUrl = signed.data?.signedUrl || null;
-      }
-      if (activeTargetRef.current?.id !== target.id) return;
-      const nextMessage: ChatMessage = { ...row, profile: author, attachment_url: attachmentUrl, readByPeer: false };
-      setMessages((items: ChatMessage[]) => {
-        const index = items.findIndex(item => item.id === nextMessage.id);
-        if (index >= 0) {
-          const updated = items.slice();
-          updated[index] = { ...updated[index], ...nextMessage, profile: author || updated[index].profile };
-          return updated;
-        }
-        return [...items, nextMessage].sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime()).slice(-250);
-      });
-    };
-    let liveChannel = db.channel('nexor-' + target.kind + '-' + target.id)
-      .on('postgres_changes', { event: '*', schema: 'public', table, filter: column + '=eq.' + target.id }, applyMessageEvent);
-    if (target.kind === 'dm') {
-      liveChannel = liveChannel.on('postgres_changes', {
-        event: 'UPDATE', schema: 'public', table: 'conversation_members', filter: 'conversation_id=eq.' + target.id
-      }, (payload: any) => {
-        if (payload.new?.user_id === session.user.id || !payload.new?.last_read_at) return;
-        const readAt = new Date(payload.new.last_read_at).getTime();
-        setMessages((items: ChatMessage[]) => items.map(item =>
-          item.sender_id === session.user.id && new Date(item.created_at).getTime() <= readAt ? { ...item, readByPeer: true } : item
-        ));
-      });
-    }
-    activeChannel.current = liveChannel.subscribe((status: string) => {
-      if (status === 'SUBSCRIBED') loadMessages(target);
-      else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') setToast('اتصال لحظه‌ای قطع شد؛ در حال تلاش برای اتصال دوباره…');
-    });
-    return () => {
-      messageLoadId.current += 1;
-      if (activeChannel.current) { db.removeChannel(activeChannel.current); activeChannel.current = null; }
-      if (activeTargetRef.current?.id === target.id) activeTargetRef.current = null;
-    };
-  }, [target?.id, target?.kind, session?.user.id, loadMessages]);
+  // Conversation synchronization is handled by the cached delta-sync effect above.
+
 
   useEffect(() => {
     const raw = normalizeNexorRoute(window.location.hash);
