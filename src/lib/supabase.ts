@@ -1,24 +1,26 @@
 import { createClient } from '@supabase/supabase-js';
 
-const url = import.meta.env.VITE_SUPABASE_URL;
-const key = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
+// The publishable key is public by design. RLS policies protect database access.
+const SUPABASE_URL =
+  import.meta.env.VITE_SUPABASE_URL ||
+  'https://xupptsvdkrwzggptsqlv.supabase.co';
 
-if (!url || !key) {
-  console.error('NEXOR CHAT: configure VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY.');
+const SUPABASE_PUBLISHABLE_KEY =
+  import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY ||
+  'sb_publishable_DpjffyB-OVh7KmqCArAJiA_4mjMq3lS';
+
+if (!SUPABASE_URL || !SUPABASE_PUBLISHABLE_KEY.startsWith('sb_publishable_')) {
+  throw new Error('NEXOR CHAT configuration error: Supabase URL or publishable key is missing.');
 }
 
-export const supabase = createClient(
-  url || 'https://xupptsvdkrwzggptsqlv.supabase.co',
-  key || 'PASTE_SUPABASE_PUBLISHABLE_KEY',
-  {
-    auth: {
-      persistSession: true,
-      autoRefreshToken: true,
-      detectSessionInUrl: true,
-      storage: window.localStorage
-    },
-    realtime: {
-      params: { eventsPerSecond: 10 }
-    }
+export const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
+  auth: {
+    persistSession: true,
+    autoRefreshToken: true,
+    detectSessionInUrl: true,
+    storage: window.localStorage
+  },
+  realtime: {
+    params: { eventsPerSecond: 10 }
   }
-);
+});
