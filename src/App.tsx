@@ -917,19 +917,34 @@ export default function App() {
           </div>
         </div>}
 
-        {tab==='profile' && <div className="mx-auto max-w-2xl">
-          <div className="glass rounded-3xl p-5 sm:p-7">
-            <div className="flex items-center gap-4"><Avatar person={profile} size={68}/><div><h2 className="text-lg font-bold">{profile?.display_name||profile?.username}</h2><div className="mt-1 text-xs muted">@{profile?.username}</div><div className="mt-2 flex gap-1"><UserBadges person={profile}/></div></div></div>
-            <div className="mt-6 grid gap-3">
-              <label className="text-xs muted">نام نمایشی</label><input className="input" value={displayName} onChange={e=>setDisplayName(e.target.value)} maxLength={60}/>
-              <label className="text-xs muted">نام کاربری (۳ تا ۲۴ کاراکتر)</label><input className="input text-left" dir="ltr" value={newUsername} onChange={e=>setNewUsername(e.target.value)} maxLength={24}/>
-              <label className="text-xs muted">بیوگرافی</label><textarea className="input min-h-24 resize-y" value={bio} onChange={e=>setBio(e.target.value)} maxLength={250}/>
-              <label className="text-xs muted">عکس پروفایل</label><input className="input text-xs" type="file" accept="image/*" onChange={e=>setAvatarFile(e.target.files?.[0]||null)}/>
-              <div className="flex flex-wrap gap-2"><button className="btn-primary" onClick={saveProfile}>ذخیره تغییرات</button><button className="btn-soft flex items-center gap-2" onClick={copyProfileLink}><Copy size={14}/> کپی لینک پروفایل</button></div>
+        {tab === 'profile' && (
+          <div className="mx-auto max-w-2xl">
+            <div className="glass rounded-3xl p-5 sm:p-7">
+              <div className="flex items-center gap-4">
+                <Avatar person={profile} size={68} />
+                <div>
+                  <h2 className="text-lg font-bold">{profile?.display_name || profile?.username}</h2>
+                  <div className="mt-1 text-xs muted">@{profile?.username}</div>
+                  <div className="mt-2 flex gap-1"><UserBadges person={profile} /></div>
+                </div>
+              </div>
+              <div className="mt-6 grid gap-3">
+                <label className="text-xs muted">نام نمایشی</label>
+                <input className="input" value={displayName} onChange={e => setDisplayName(e.target.value)} maxLength={60} />
+                <label className="text-xs muted">نام کاربری (۳ تا ۲۴ کاراکتر)</label>
+                <input className="input text-left" dir="ltr" value={newUsername} onChange={e => setNewUsername(e.target.value)} maxLength={24} />
+                <label className="text-xs muted">بیوگرافی</label>
+                <textarea className="input min-h-24 resize-y" value={bio} onChange={e => setBio(e.target.value)} maxLength={250} />
+                <label className="text-xs muted">عکس پروفایل</label>
+                <input className="input text-xs" type="file" accept="image/*" onChange={e => setAvatarFile(e.target.files?.[0] || null)} />
+                <div className="flex flex-wrap gap-2">
+                  <button className="btn-primary" onClick={saveProfile}>ذخیره تغییرات</button>
+                  <button className="btn-soft flex items-center gap-2" onClick={copyProfileLink}><Copy size={14} /> کپی لینک پروفایل</button>
+                </div>
               </div>
             </div>
           </div>
-        </div>}
+        )}
 
         {tab==='owner' && <div className="mx-auto max-w-5xl">
           {!isOwner ? <div className="glass rounded-2xl p-8 text-center"><Shield size={30} className="mx-auto text-rose-300"/><h2 className="mt-3 font-bold">دسترسی غیرمجاز</h2></div> : <>
