@@ -54,6 +54,7 @@ button:disabled{cursor:not-allowed;opacity:.48}
 .online-dot{width:8px;height:8px;border-radius:50%;background:#49d9a0;box-shadow:0 0 10px rgba(73,217,160,.55)}
 .badge-verified{display:inline-flex;align-items:center;gap:4px;color:#a5d9ff;background:rgba(43,137,204,.12);border:1px solid rgba(65,168,233,.22);border-radius:7px;padding:2px 7px;font-size:10px}
 .badge-vip{color:#f4d99b;background:rgba(187,139,40,.11);border:1px solid rgba(187,139,40,.24);border-radius:7px;padding:2px 7px;font-size:10px}
+.badge-premium{display:inline-flex;align-items:center;gap:4px;color:#f5d48b;background:linear-gradient(110deg,rgba(151,94,24,.2),rgba(112,68,180,.16));border:1px solid rgba(245,190,91,.38);border-radius:8px;padding:3px 8px;font-size:10px;font-weight:900;letter-spacing:.04em;box-shadow:0 0 14px rgba(245,190,91,.08)}
 .message-bubble{max-width:min(760px,90%);border:1px solid #2a3a52;background:linear-gradient(145deg,#17243a,#111b2c);border-radius:5px 17px 17px 17px;padding:12px 14px;overflow-wrap:anywhere}
 .message-mine{background:linear-gradient(145deg,#242d4e,#18253a);border-color:#46577e}
 .message-vip{border-color:#806b43;background:linear-gradient(145deg,#322d25,#1a2232)}
