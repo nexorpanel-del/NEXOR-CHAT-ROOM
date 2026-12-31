@@ -82,7 +82,13 @@ function mergeChatMessages(current: ChatMessage[], incoming: ChatMessage[]) {
   current.forEach(message => map.set(message.id, message));
   incoming.forEach(message => {
     const previous = map.get(message.id);
-    map.set(message.id, { ...previous, ...message, profile: message.profile || previous?.profile || null });
+    map.set(message.id, {
+      ...previous,
+      ...message,
+      profile: message.profile || previous?.profile || null,
+      attachment_url: message.attachment_url || previous?.attachment_url || null,
+      readByPeer: !!(message.readByPeer || previous?.readByPeer)
+    });
   });
   return Array.from(map.values())
     .sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime())
@@ -556,21 +562,32 @@ export default function App() {
 
   const loadSpaceMembers = useCallback(async (selected: Target | null) => {
     if (!selected || selected.kind === 'dm') { setSpaceMembers([]); return; }
+    const userId = session?.user.id;
+    const memberCacheKey = userId ? cacheKey(userId, 'members:' + selected.kind + ':' + selected.id) : '';
+    if (memberCacheKey) {
+      const cached = readNexorCache<any[]>(memberCacheKey, []);
+      if (cached.length) setSpaceMembers(cached);
+    }
     const table = selected.kind === 'group' ? 'group_members' : 'channel_members';
     const column = selected.kind === 'group' ? 'group_id' : 'channel_id';
     const result = await db.from(table).select('user_id,role,joined_at').eq(column, selected.id).order('joined_at', { ascending: true });
-    if (result.error) { setSpaceMembers([]); return; }
+    if (result.error) {
+      console.warn('NEXOR members refresh failed; cached members remain visible:', result.error);
+      return;
+    }
     const ids = (result.data || []).map((row: any) => row.user_id);
     const people = ids.length ? await db.from('profiles')
       .select('id,username,display_name,avatar_url,is_verified,vip_until,role').in('id', ids) : { data: [] };
     const map: Record<string, Person> = {};
     (people.data || []).forEach((p: Person) => { map[p.id] = p; });
-    setSpaceMembers((result.data || []).map((row: any) => ({
+    const items = (result.data || []).map((row: any) => ({
       ...(map[row.user_id] || { id: row.user_id, username: 'user' }),
       memberRole: row.role,
       joinedAt: row.joined_at
-    })));
-  }, []);
+    }));
+    setSpaceMembers(items);
+    if (memberCacheKey) writeNexorCache(memberCacheKey, items);
+  }, [session?.user.id]);
 
   const manageSpaceMember = async (person: any, action: 'remove' | 'role', role?: string) => {
     if (!target || (target.kind !== 'group' && target.kind !== 'channel')) return;
