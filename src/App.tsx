@@ -902,7 +902,7 @@ export default function App() {
     if (next === 'inbox') setInboxFilter('all');
   };
 
-  return <div className="telegram-app-shell app-grid grid min-h-screen grid-cols-[280px_minmax(0,1fr)]">
+  return <div className={'telegram-app-shell app-grid grid min-h-screen grid-cols-[280px_minmax(0,1fr)]' + (target ? ' tg-chat-open' : '')}>
     <aside className="glass sticky top-0 flex h-screen min-h-0 flex-col border-y-0 border-r-0 p-4">
       <div className="flex items-center gap-3 px-1 pb-6 pt-2">
         <div className="grid h-11 w-11 place-items-center rounded-2xl border border-violet-200/30 bg-gradient-to-br from-violet-600 to-blue-700 text-xl font-black shadow-neon">N</div>
