@@ -108,9 +108,6 @@ export default function App() {
   const [bio, setBio] = useState('');
   const [newUsername, setNewUsername] = useState('');
   const [avatarFile, setAvatarFile] = useState<File | null>(null);
-  const [phoneLink, setPhoneLink] = useState('');
-  const [phoneLinkOtp, setPhoneLinkOtp] = useState('');
-  const [phoneLinkSent, setPhoneLinkSent] = useState(false);
   const [adminUsers, setAdminUsers] = useState<Person[]>([]);
   const [adminStats, setAdminStats] = useState<Record<string, number>>({});
   const [reports, setReports] = useState<any[]>([]);
@@ -538,116 +535,6 @@ export default function App() {
       setToast('ارسال پیام انجام نشد: ' + (e?.message || 'خطای نامشخص'));
     } finally { setSending(false); }
   };
-
-  const requestPhoneLink = async () => {
-    const cleanPhone = phoneLink.replace(/[^\d+]/g, '');
-    if (!/^\+[1-9]\d{7,14}$/.test(cleanPhone)) {
-      setToast('شماره را با کد کشور وارد کن؛ نمونه: +994501234567');
-      return;
-    }
-    const { error } = await db.auth.updateUser({ phone: cleanPhone });
-    if (error) setToast('ارسال کد برای اتصال شماره ناموفق بود: ' + error.message);
-    else { setPhoneLink(cleanPhone); setPhoneLinkSent(true); setToast('کد تأیید برای اتصال شماره به همین حساب ارسال شد.'); }
-  };
-
-  const confirmPhoneLink = async () => {
-    if (!/^\d{6}$/.test(phoneLinkOtp.trim())) { setToast('کد ۶ رقمی را وارد کن.'); return; }
-    const { error } = await db.auth.verifyOtp({
-      phone: phoneLink, token: phoneLinkOtp.trim(), type: 'phone_change'
-    });
-    if (error) setToast('تأیید شماره انجام نشد: ' + error.message);
-    else {
-      setPhoneLinkSent(false); setPhoneLinkOtp('');
-      await db.auth.refreshSession();
-      setToast('شماره به همین حساب فعلی متصل شد؛ نقش مالک حفظ شده است.');
-    }
-  };
-
-  const saveProfile = async () => {
-    if (!session) return;
-    const handle = newUsername.trim().toLowerCase();
-    if (!/^[a-z0-9_]{3,24}$/.test(handle)) { setToast('نام کاربری باید ۳ تا ۲۴ حرف انگلیسی، عدد یا زیرخط باشد.'); return; }
-    let avatarUrl = profile?.avatar_url || null;
-    if (avatarFile) {
-      const ext = (avatarFile.name.split('.').pop() || 'jpg').replace(/[^a-z0-9]/gi, '');
-      const path = session.user.id + '/avatar-' + Date.now() + '.' + ext;
-      const upload = await db.storage.from('nexor-avatars').upload(path, avatarFile, { upsert: true, contentType: avatarFile.type });
-      if (upload.error) { setToast('بارگذاری تصویر ناموفق بود: ' + upload.error.message); return; }
-      avatarUrl = db.storage.from('nexor-avatars').getPublicUrl(path).data.publicUrl;
-    }
-    const { error } = await db.from('profiles').update({
-      username: handle, display_name: displayName.trim().slice(0, 60),
-      bio: bio.trim().slice(0, 250), avatar_url: avatarUrl
-    }).eq('id', session.user.id);
-    if (error) setToast('ذخیره پروفایل ناموفق بود: ' + error.message);
-    else { setAvatarFile(null); await loadProfile(session.user.id); setToast('پروفایل ذخیره شد.'); }
-  };
-
-  const reportMessage = async (message: ChatMessage) => {
-    if (!session || !target) return;
-    const reason = window.prompt('دلیل گزارش این پیام چیست؟');
-    if (!reason?.trim()) return;
-    const targetType = target.kind === 'dm' ? 'private_message' : target.kind === 'group' ? 'group_message' : 'channel_message';
-    const { error } = await db.from('reports').insert({
-      reporter_id: session.user.id, target_type: targetType, target_id: message.id, reason: reason.trim()
-    });
-    setToast(error ? 'ثبت گزارش ناموفق بود: ' + error.message : 'گزارش برای بررسی ارسال شد.');
-  };
-
-  const deleteOwnMessage = async (message: ChatMessage) => {
-    if (!target || !session || message.sender_id !== session.user.id) return;
-    const table = target.kind === 'dm' ? 'private_messages' : target.kind === 'group' ? 'group_messages' : 'channel_messages';
-    const { error } = await db.from(table).update({ deleted_at: new Date().toISOString(), body: 'پیام حذف شد' }).eq('id', message.id);
-    if (error) setToast('حذف پیام انجام نشد: ' + error.message);
-    else loadMessages(target);
-  };
-
-  const loadAdmin = useCallback(async () => {
-    if (!isOwner) return;
-    const cutoff = new Date(Date.now() - 120000).toISOString();
-    const [users, reportRows, logs, announcementRows, groupRows, channelRows, userCount, groupCount, channelCount, dmCount, activeCount] = await Promise.all([
-      db.from('profiles').select('id,username,display_name,avatar_url,role,is_verified,vip_until,is_banned,created_at').order('created_at', { ascending: false }).limit(300),
-      db.from('reports').select('*').order('created_at', { ascending: false }).limit(100),
-      db.from('admin_audit_logs').select('*').order('created_at', { ascending: false }).limit(50),
-      db.from('announcements').select('*').order('created_at', { ascending: false }).limit(50),
-      db.from('groups').select('id,name,slug,is_public,created_at').order('created_at', { ascending: false }).limit(100),
-      db.from('channels').select('id,name,slug,is_public,created_at').order('created_at', { ascending: false }).limit(100),
-      db.from('profiles').select('id', { count: 'exact', head: true }),
-      db.from('groups').select('id', { count: 'exact', head: true }),
-      db.from('channels').select('id', { count: 'exact', head: true }),
-      db.from('private_conversations').select('id', { count: 'exact', head: true }),
-      db.from('online_presence').select('user_id', { count: 'exact', head: true }).eq('is_online', true).gte('last_seen', cutoff)
-    ]);
-    if (!users.error) setAdminUsers(users.data || []);
-    if (!reportRows.error) setReports(reportRows.data || []);
-    if (!logs.error) setAuditLogs(logs.data || []);
-    if (!announcementRows.error) setAdminAnnouncements(announcementRows.data || []);
-    if (!groupRows.error) setAdminGroups(groupRows.data || []);
-    if (!channelRows.error) setAdminChannels(channelRows.data || []);
-    setAdminStats({
-      users: userCount.count || 0, groups: groupCount.count || 0,
-      channels: channelCount.count || 0, dms: dmCount.count || 0,
-      active: activeCount.count || 0
-    });
-  }, [isOwner]);
-
-  useEffect(() => { if (tab === 'owner' && isOwner) loadAdmin(); }, [tab, isOwner, loadAdmin]);
-
-  const ownerAction = async (name: string, args: Record<string, any>, success: string) => {
-    const { error } = await db.rpc(name, args);
-    if (error) setToast('عملیات مدیریت ناموفق بود: ' + error.message);
-    else { setToast(success); loadAdmin(); }
-  };
-
-  const reviewReport = async (reportId: string, status: string) => {
-    const { error } = await db.rpc('owner_review_report', { p_report_id: reportId, p_status: status });
-    if (error) setToast('به‌روزرسانی گزارش ناموفق بود: ' + error.message);
-    else { setToast('وضعیت گزارش ذخیره و در تاریخچه مالک ثبت شد.'); loadAdmin(); }
-  };
-
-  const matchingUsers = useMemo(() => adminUsers.filter(p =>
-    !adminQuery || (p.username + ' ' + (p.display_name || '')).toLowerCase().includes(adminQuery.toLowerCase())
-  ), [adminUsers, adminQuery]);
 
   const copyProfileLink = async () => {
     if (!profile) return;
