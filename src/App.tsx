@@ -926,7 +926,7 @@ export default function App() {
               <label className="text-xs muted">بیوگرافی</label><textarea className="input min-h-24 resize-y" value={bio} onChange={e=>setBio(e.target.value)} maxLength={250}/>
               <label className="text-xs muted">عکس پروفایل</label><input className="input text-xs" type="file" accept="image/*" onChange={e=>setAvatarFile(e.target.files?.[0]||null)}/>
               <div className="flex flex-wrap gap-2"><button className="btn-primary" onClick={saveProfile}>ذخیره تغییرات</button><button className="btn-soft flex items-center gap-2" onClick={copyProfileLink}><Copy size={14}/> کپی لینک پروفایل</button></div>
-              </div>}
+              </div>
             </div>
           </div>
         </div>}
