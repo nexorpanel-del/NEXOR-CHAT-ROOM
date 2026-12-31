@@ -763,19 +763,19 @@ export default function App() {
         event: 'INSERT', schema: 'public', table: 'conversation_members', filter: 'user_id=eq.' + userId
       }, scheduleListRefresh)
       .on('postgres_changes', {
-        event: 'DELETE', schema: 'public', table: 'conversation_members', filter: 'user_id=eq.' + userId
+        event: 'DELETE', schema: 'public', table: 'conversation_members'
       }, scheduleListRefresh)
       .on('postgres_changes', {
         event: 'INSERT', schema: 'public', table: 'group_members', filter: 'user_id=eq.' + userId
       }, scheduleListRefresh)
       .on('postgres_changes', {
-        event: 'DELETE', schema: 'public', table: 'group_members', filter: 'user_id=eq.' + userId
+        event: 'DELETE', schema: 'public', table: 'group_members'
       }, scheduleListRefresh)
       .on('postgres_changes', {
         event: 'INSERT', schema: 'public', table: 'channel_members', filter: 'user_id=eq.' + userId
       }, scheduleListRefresh)
       .on('postgres_changes', {
-        event: 'DELETE', schema: 'public', table: 'channel_members', filter: 'user_id=eq.' + userId
+        event: 'DELETE', schema: 'public', table: 'channel_members'
       }, scheduleListRefresh)
       .subscribe((status: string) => {
         if (status === 'SUBSCRIBED') scheduleListRefresh();
