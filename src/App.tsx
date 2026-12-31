@@ -630,7 +630,11 @@ export default function App() {
       : { p_channel_id: target.id, p_user_id: person.id, p_action: action, p_role: role || 'subscriber' };
     const { error } = await db.rpc(fn, args);
     if (error) setToast('مدیریت عضو انجام نشد: ' + error.message);
-    else { setToast(action === 'remove' ? 'عضو حذف شد.' : 'نقش عضو تغییر کرد.'); loadSpaceMembers(target); }
+    else {
+      setToast(action === 'remove' ? 'عضو حذف شد.' : 'نقش عضو تغییر کرد.');
+      loadSpaceMembers(target);
+      if (session?.user.id) refreshLists(session.user.id);
+    }
   };
 
   const copySpacePublicLink = async () => {
@@ -747,13 +751,22 @@ export default function App() {
           ? { ...channel, last_message: row, last_activity_at: row.created_at } : channel));
       })
       .on('postgres_changes', {
-        event: '*', schema: 'public', table: 'conversation_members', filter: 'user_id=eq.' + userId
+        event: 'INSERT', schema: 'public', table: 'conversation_members', filter: 'user_id=eq.' + userId
       }, scheduleListRefresh)
       .on('postgres_changes', {
-        event: '*', schema: 'public', table: 'group_members', filter: 'user_id=eq.' + userId
+        event: 'DELETE', schema: 'public', table: 'conversation_members', filter: 'user_id=eq.' + userId
       }, scheduleListRefresh)
       .on('postgres_changes', {
-        event: '*', schema: 'public', table: 'channel_members', filter: 'user_id=eq.' + userId
+        event: 'INSERT', schema: 'public', table: 'group_members', filter: 'user_id=eq.' + userId
+      }, scheduleListRefresh)
+      .on('postgres_changes', {
+        event: 'DELETE', schema: 'public', table: 'group_members', filter: 'user_id=eq.' + userId
+      }, scheduleListRefresh)
+      .on('postgres_changes', {
+        event: 'INSERT', schema: 'public', table: 'channel_members', filter: 'user_id=eq.' + userId
+      }, scheduleListRefresh)
+      .on('postgres_changes', {
+        event: 'DELETE', schema: 'public', table: 'channel_members', filter: 'user_id=eq.' + userId
       }, scheduleListRefresh)
       .subscribe((status: string) => {
         if (status === 'SUBSCRIBED') scheduleListRefresh();
