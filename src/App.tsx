@@ -268,7 +268,7 @@ function WarbotPanel({
     { id: 'research', icon: '🔬', title: 'دانش و فناوری', detail: '۳ امتیاز · هزینه ۱ منبع' },
     { id: 'stability', icon: '🛡️', title: 'ثبات و زیرساخت', detail: '۳ ثبات · هزینه ۱ منبع' }
   ];
-  return <section className="warbot-card mb-4" dir="rtl">
+  return <section className="warbot-card mb-4 flex-shrink-0" dir="rtl">
     <div className="warbot-head">
       <div className="flex min-w-0 items-center gap-3">
         <div className="warbot-logo"><Bot size={22}/></div>
