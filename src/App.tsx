@@ -1070,7 +1070,7 @@ export default function App() {
     await refreshLists(session!.user.id);
     const list = kind === 'group' ? groups : channels;
     const found = list.find((r: any) => r.id === id);
-    setTarget({ id, kind, title: found?.name || 'فضای NEXOR', isPublic: true, joined: true, role: 'member' });
+    setTarget({ id, kind, title: found?.name || 'فضای NEXOR', isPublic: true, joined: true, role: 'member', externalLink: found?.external_link || null });
   };
 
   const copyInvite = async () => {
@@ -1247,7 +1247,7 @@ export default function App() {
 
   const reportMessage = async (message: ChatMessage) => {
     if (!session || !target) return;
-    setReplyTarget(message);
+    setReplyTarget(null);
     setReportBotTarget(message);
     setCompose('');
     setToast('🤖 ربات گزارش: لطفاً متن خود را بنویسید.');
@@ -1709,14 +1709,14 @@ export default function App() {
         {tab==='groups' && <div className="mx-auto max-w-4xl">
           <div className="mb-5 flex items-center justify-between"><div><h2 className="text-lg font-bold">گروه‌های گفتگو</h2><p className="mt-1 text-xs muted">فضای گفت‌وگوی خودت را ایجاد کن و اعضا را دعوت کن.</p></div><button className="btn-primary flex items-center gap-2 text-xs" onClick={()=>createSpace('group')}><Plus size={15}/> ساخت گروه</button></div>
           <div className="grid gap-3 sm:grid-cols-2">
-            {groups.map(g=><div key={g.id} className="glass rounded-2xl p-4"><div className="flex items-start gap-3"><div className="grid h-11 w-11 place-items-center rounded-2xl bg-violet-500/15 text-violet-200"><Users size={20}/></div><div className="min-w-0 flex-1"><div className="truncate text-sm font-bold">{g.name}</div><div className="mt-1 text-[10px] muted">{g.is_public?'عمومی':'خصوصی'} · {g.membership?.role||'غیرعضو'}</div></div>{!g.is_public&&<Shield size={15} className="text-slate-500"/>}</div><p className="mt-3 min-h-10 text-xs leading-6 muted">{g.description||'بدون توضیحات'}</p><div className="mt-3 flex gap-2">{g.membership?<button className="btn-primary flex-1 text-xs" onClick={()=>openTarget({id:g.id,kind:'group',title:g.name,isPublic:g.is_public,joined:true,role:g.membership.role},'groups')}>باز کردن گفتگو</button>:g.is_public?<button className="btn-soft flex-1 text-xs" onClick={()=>joinSpace('group',g.id)}>عضویت</button>:<span className="flex-1 text-center text-[10px] muted">نیازمند لینک دعوت</span>}</div></div>)}
+            {groups.map(g=><div key={g.id} className="glass rounded-2xl p-4"><div className="flex items-start gap-3"><div className="grid h-11 w-11 place-items-center rounded-2xl bg-violet-500/15 text-violet-200"><Users size={20}/></div><div className="min-w-0 flex-1"><div className="truncate text-sm font-bold">{g.name}</div><div className="mt-1 text-[10px] muted">{g.is_public?'عمومی':'خصوصی'} · {g.membership?.role||'غیرعضو'}</div></div>{!g.is_public&&<Shield size={15} className="text-slate-500"/>}</div><p className="mt-3 min-h-10 text-xs leading-6 muted">{g.description||'بدون توضیحات'}</p><div className="mt-3 flex gap-2">{g.membership?<button className="btn-primary flex-1 text-xs" onClick={()=>openTarget({id:g.id,kind:'group',title:g.name,isPublic:g.is_public,joined:true,role:g.membership.role,externalLink:g.external_link},'groups')}>باز کردن گفتگو</button>:g.is_public?<button className="btn-soft flex-1 text-xs" onClick={()=>joinSpace('group',g.id)}>عضویت</button>:<span className="flex-1 text-center text-[10px] muted">نیازمند لینک دعوت</span>}</div></div>)}
           </div>
         </div>}
 
         {tab==='channels' && <div className="mx-auto max-w-4xl">
           <div className="mb-5 flex items-center justify-between"><div><h2 className="text-lg font-bold">کانال‌ها</h2><p className="mt-1 text-xs muted">کانال اختصاصی ایجاد کن و اطلاع‌رسانی منظم داشته باش.</p></div><button className="btn-primary flex items-center gap-2 text-xs" onClick={()=>createSpace('channel')}><Plus size={15}/> ساخت کانال</button></div>
           <div className="grid gap-3 sm:grid-cols-2">
-            {channels.map(c=><div key={c.id} className="glass rounded-2xl p-4"><div className="flex items-start gap-3"><div className="grid h-11 w-11 place-items-center rounded-2xl bg-sky-500/15 text-sky-200"><Radio size={20}/></div><div className="min-w-0 flex-1"><div className="truncate text-sm font-bold">{c.name}</div><div className="mt-1 text-[10px] muted">{c.is_public?'عمومی':'خصوصی'} · {c.membership?.role||'غیرمشترک'}</div></div>{!c.is_public&&<Shield size={15} className="text-slate-500"/>}</div><p className="mt-3 min-h-10 text-xs leading-6 muted">{c.description||'بدون توضیحات'}</p><div className="mt-3 flex gap-2">{c.membership?<button className="btn-primary flex-1 text-xs" onClick={()=>openTarget({id:c.id,kind:'channel',title:c.name,isPublic:c.is_public,joined:true,role:c.membership.role},'channels')}>مشاهده کانال</button>:c.is_public?<button className="btn-soft flex-1 text-xs" onClick={()=>joinSpace('channel',c.id)}>اشتراک</button>:<span className="flex-1 text-center text-[10px] muted">نیازمند دعوت</span>}</div></div>)}
+            {channels.map(c=><div key={c.id} className="glass rounded-2xl p-4"><div className="flex items-start gap-3"><div className="grid h-11 w-11 place-items-center rounded-2xl bg-sky-500/15 text-sky-200"><Radio size={20}/></div><div className="min-w-0 flex-1"><div className="truncate text-sm font-bold">{c.name}</div><div className="mt-1 text-[10px] muted">{c.is_public?'عمومی':'خصوصی'} · {c.membership?.role||'غیرمشترک'}</div></div>{!c.is_public&&<Shield size={15} className="text-slate-500"/>}</div><p className="mt-3 min-h-10 text-xs leading-6 muted">{c.description||'بدون توضیحات'}</p><div className="mt-3 flex gap-2">{c.membership?<button className="btn-primary flex-1 text-xs" onClick={()=>openTarget({id:c.id,kind:'channel',title:c.name,isPublic:c.is_public,joined:true,role:c.membership.role,externalLink:c.external_link},'channels')}>مشاهده کانال</button>:c.is_public?<button className="btn-soft flex-1 text-xs" onClick={()=>joinSpace('channel',c.id)}>اشتراک</button>:<span className="flex-1 text-center text-[10px] muted">نیازمند دعوت</span>}</div></div>)}
           </div>
         </div>}
 
