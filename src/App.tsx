@@ -162,7 +162,7 @@ export default function App() {
   const cacheReadyUserRef = useRef<string | null>(null);
   const messageCursorRef = useRef<Record<string, string>>({});
   const messageSeenIdsRef = useRef<Record<string, Set<string>>>({});
-  const skipMessageCacheWriteKeyRef = useRef<string | null>(null);
+  const messagesTargetKeyRef = useRef<string | null>(null);
   const toastTimer = useRef<number | null>(null);
 
   const setToast = (message: string) => {
@@ -332,10 +332,7 @@ export default function App() {
     const userId = session?.user.id;
     if (!userId || !target) return;
     const key = targetCacheKey(userId, target);
-    if (skipMessageCacheWriteKeyRef.current === key) {
-      skipMessageCacheWriteKeyRef.current = null;
-      return;
-    }
+    if (messagesTargetKeyRef.current !== key) return;
     const stored = messages.slice(-250).map(message => ({ ...message, attachment_url: null }));
     writeNexorCache(key, stored);
     const newest = stored[stored.length - 1];
@@ -440,7 +437,7 @@ export default function App() {
     if (!userId || !target) return;
     const key = targetCacheKey(userId, target);
     activeTargetRef.current = target;
-    skipMessageCacheWriteKeyRef.current = key;
+    messagesTargetKeyRef.current = key;
     const cached = readNexorCache<ChatMessage[]>(key, []);
     if (cached.length) {
       setMessages(cached.map(message => ({ ...message, attachment_url: null })));
