@@ -1349,7 +1349,7 @@ export default function App() {
       const ext = (avatarFile.name.split('.').pop() || 'jpg').replace(/[^a-z0-9]/gi, '');
       const path = session.user.id + '/avatar-' + Date.now() + '.' + ext;
       const upload = await db.storage.from('nexor-avatars').upload(path, avatarFile, {
-        upsert: true, contentType: avatarFile.type
+        upsert: false, contentType: avatarFile.type
       });
       if (upload.error) { setToast('بارگذاری تصویر ناموفق بود: ' + upload.error.message); return; }
       avatarUrl = db.storage.from('nexor-avatars').getPublicUrl(path).data.publicUrl;
