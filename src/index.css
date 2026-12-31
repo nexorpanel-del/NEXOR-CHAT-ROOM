@@ -342,3 +342,9 @@ button:disabled{cursor:not-allowed;opacity:.48}
   .telegram-app-shell .tg-mobile-bottom-nav,
   .telegram-app-shell .tg-compose-fab{display:none!important}
 }
+
+@media(max-width:760px){
+  .telegram-app-shell.tg-chat-open .tg-mobile-bottom-nav,
+  .telegram-app-shell.tg-chat-open .tg-compose-fab{display:none!important}
+  .telegram-app-shell.tg-chat-open>main>section{padding-bottom:18px!important}
+}
