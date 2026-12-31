@@ -27,6 +27,7 @@ type Person = {
   role?: string;
   is_verified?: boolean;
   vip_until?: string | null;
+  premium_until?: string | null;
   is_banned?: boolean;
   created_at?: string;
 };
@@ -42,6 +43,7 @@ type ChatMessage = {
   attachment_url?: string | null;
   reply_to?: string | null;
   readByPeer?: boolean;
+  seenCount?: number;
   profile?: Person | null;
 };
 type InboxEntry = {
@@ -60,6 +62,8 @@ const CHAT_THEMES = [
 
 const db: any = supabase;
 const activeVip = (value?: string | null) => !!value && new Date(value).getTime() > Date.now();
+const activePremium = (value?: string | null) => !!value && new Date(value).getTime() > Date.now();
+const PREMIUM_STICKERS = ['🎯','🔥','⚡','🏆','🦅','🛡️','💥','👑','🚀','💎','😈','☠️'];
 const initials = (name?: string) => (name || 'N').trim().slice(0, 1).toUpperCase();
 const timeLabel = (value?: string) => value ? new Date(value).toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit' }) : '';
 const shortDate = (value?: string) => value ? new Date(value).toLocaleDateString('fa-IR') : '';
@@ -117,6 +121,7 @@ function UserBadges({ person }: { person?: Partial<Person> | null }) {
   return <span className="inline-flex flex-wrap items-center gap-1">
     {person.is_verified && <span className="badge-verified"><BadgeCheck size={11} /> تأییدشده</span>}
     {activeVip(person.vip_until) && <span className="badge-vip"><Crown size={10} /> VIP</span>}
+    {activePremium(person.premium_until) && <span className="badge-premium">✦ PREMIUM</span>}
   </span>;
 }
 
@@ -153,6 +158,7 @@ export default function App() {
   const [channels, setChannels] = useState<any[]>([]);
   const [onlineCount, setOnlineCount] = useState(0);
   const [compose, setCompose] = useState('');
+  const [showStickerPicker, setShowStickerPicker] = useState(false);
   const [file, setFile] = useState<File | null>(null);
   const [sending, setSending] = useState(false);
   const [searchText, setSearchText] = useState('');
@@ -299,7 +305,7 @@ export default function App() {
       )));
       const [peopleResult, recentResult] = await Promise.all([
         peerIds.length
-          ? db.from('profiles').select('id,username,display_name,avatar_url,is_verified,vip_until,bio').in('id', peerIds)
+          ? db.from('profiles').select('id,username,display_name,avatar_url,is_verified,vip_until,premium_until,bio').in('id', peerIds)
           : Promise.resolve({ data: [], error: null }),
         db.from('private_messages')
           .select('id,conversation_id,sender_id,body,created_at,attachment_type')
@@ -375,7 +381,7 @@ export default function App() {
     cacheReadyUserRef.current = userId;
 
     const [profileResult, ownerResult] = await Promise.all([
-      db.from('profiles').select('id,username,display_name,avatar_url,bio,role,is_verified,vip_until,is_banned,created_at')
+      db.from('profiles').select('id,username,display_name,avatar_url,bio,role,is_verified,vip_until,premium_until,is_banned,created_at')
         .eq('id', userId).maybeSingle(),
       db.from('admin_roles').select('user_id').eq('user_id', userId).maybeSingle(),
       refreshLists(userId)
@@ -462,7 +468,7 @@ export default function App() {
     const attachmentPaths = Array.from(new Set(newRows.map((message: any) => message.attachment_path).filter(Boolean)));
     const [peopleResult, signedResult] = await Promise.all([
       senderIds.length
-        ? db.from('profiles').select('id,username,display_name,avatar_url,role,is_verified,vip_until').in('id', senderIds)
+        ? db.from('profiles').select('id,username,display_name,avatar_url,role,is_verified,vip_until,premium_until').in('id', senderIds)
         : Promise.resolve({ data: [], error: null }),
       attachmentPaths.length
         ? db.storage.from('nexor-media').createSignedUrls(attachmentPaths, 3600)
@@ -688,7 +694,7 @@ export default function App() {
     }
     const ids = (result.data || []).map((row: any) => row.user_id);
     const people = ids.length ? await db.from('profiles')
-      .select('id,username,display_name,avatar_url,is_verified,vip_until,role').in('id', ids) : { data: [] };
+      .select('id,username,display_name,avatar_url,is_verified,vip_until,premium_until,role').in('id', ids) : { data: [] };
     const map: Record<string, Person> = {};
     (people.data || []).forEach((p: Person) => { map[p.id] = p; });
     const items = (result.data || []).map((row: any) => ({
@@ -910,7 +916,7 @@ export default function App() {
     const raw = normalizeNexorRoute(window.location.hash);
     if (raw.startsWith('#/user/')) {
       const handle = decodeURIComponent(raw.slice('#/user/'.length)).replace(/^@/, '').toLowerCase();
-      db.from('profiles').select('id,username,display_name,avatar_url,bio,is_verified,vip_until')
+      db.from('profiles').select('id,username,display_name,avatar_url,bio,is_verified,vip_until,premium_until')
         .eq('username', handle).maybeSingle().then(({ data, error }: any) => {
           if (error || !data) setToast('این پروفایل پیدا نشد.');
           else setPublicProfile(data);
@@ -1031,7 +1037,7 @@ export default function App() {
     setSearching(true);
     try {
       const [byUsername, byName, groupRows, channelRows] = await Promise.all([
-        db.from('profiles').select('id,username,display_name,avatar_url,bio,is_verified,vip_until,role').ilike('username', '%' + safe + '%').limit(25),
+        db.from('profiles').select('id,username,display_name,avatar_url,bio,is_verified,vip_until,premium_until,role').ilike('username', '%' + safe + '%').limit(25),
         db.from('profiles').select('id,username,display_name,avatar_url,bio,is_verified,vip_until,role').ilike('display_name', '%' + safe + '%').limit(25),
         db.from('groups').select('id,name,slug,description,is_public,owner_id,external_link').eq('is_public', true).ilike('name', '%' + safe + '%').limit(20),
         db.from('channels').select('id,name,slug,description,is_public,owner_id,external_link').eq('is_public', true).ilike('name', '%' + safe + '%').limit(20)
@@ -1325,7 +1331,7 @@ export default function App() {
     if (!isOwner) return;
     const cutoff = new Date(Date.now() - 120000).toISOString();
     const [users, reportRows, logs, announcementRows, groupRows, channelRows, userCount, groupCount, channelCount, dmCount, activeCount] = await Promise.all([
-      db.from('profiles').select('id,username,display_name,avatar_url,role,is_verified,vip_until,is_banned,created_at').order('created_at', { ascending: false }).limit(300),
+      db.from('profiles').select('id,username,display_name,avatar_url,role,is_verified,vip_until,premium_until,is_banned,created_at').order('created_at', { ascending: false }).limit(300),
       db.from('reports').select('*').order('created_at', { ascending: false }).limit(100),
       db.from('admin_audit_logs').select('*').order('created_at', { ascending: false }).limit(50),
       db.from('announcements').select('*').order('created_at', { ascending: false }).limit(50),
@@ -1435,6 +1441,7 @@ export default function App() {
   </div>;
 
   const isVip = activeVip(profile?.vip_until);
+  const isPremium = activePremium(profile?.premium_until);
   const isStaff = profile?.role === 'admin' || profile?.role === 'moderator';
   const isChannelWriter = target?.kind !== 'channel' || ['owner','admin'].includes(target.role || '');
   const targetMessages = target?.kind === 'dm' ? messages : messages;
@@ -1570,6 +1577,7 @@ export default function App() {
         <div className="flex items-center gap-3">
           <div className="hidden items-center gap-2 rounded-full border border-emerald-400/20 bg-emerald-400/5 px-3 py-2 text-[10px] text-emerald-200 sm:flex"><span className="online-dot"/>{onlineCount} آنلاین</div>
           {isVip && <span className="badge-vip hidden sm:inline-flex"><Crown size={12}/> عضویت VIP</span>}
+          {isPremium && <span className="badge-premium hidden sm:inline-flex">✦ PREMIUM</span>}
           {target && <button className="btn-soft inline-flex items-center gap-2 text-[10px] sm:text-xs" onClick={() => mobileNavigate('inbox')} title="بازگشت به صفحه اصلی"><Home size={15}/> صفحه اصلی</button>}
           <a className="btn-soft inline-flex items-center gap-2 text-[10px] sm:text-xs" href="https://github.com/nexorpanel-del/NEXOR-CHAT-ROOM/releases/latest/download/NEXOR-CHAT.apk" target="_blank" rel="noreferrer" title="دانلود نسخه اندروید NEXOR CHAT">⬇ دانلود APK</a>
           {target?.externalLink && <a className="btn-soft inline-flex items-center gap-1 text-[10px] sm:text-xs" href={target.externalLink} target="_blank" rel="noreferrer"><Link2 size={14}/> لینک بیرونی</a>}
@@ -1618,13 +1626,13 @@ export default function App() {
                   <b className="text-xs">{author?.display_name || '@'+(author?.username||'کاربر')}</b>
                   <UserBadges person={author}/>
                   <time className="text-[9px] muted">{timeLabel(message.created_at)}</time>
-                  {mine && <span className="text-[9px] text-violet-300">{message.readByPeer ? <CheckCheck size={12}/> : <Check size={12}/>}</span>}
+                  {mine && (target?.kind === 'channel' ? <span className="inline-flex items-center gap-1 text-[9px] text-emerald-300">✓✓ {message.seenCount || 0}</span> : <span className="text-[9px] text-violet-300">{message.readByPeer ? <CheckCheck size={12}/> : <Check size={12}/>}</span>)}
                 </div>
                 {message.reply_to && <div className="mt-2 rounded-lg border-r-2 border-violet-400/70 bg-black/10 px-2 py-1.5 text-[10px]">
                   <div className="font-bold text-violet-300">پاسخ به پیام</div>
                   <div className="mt-1 line-clamp-2">{repliedMessage?.body || 'پیام اصلی'}</div>
                 </div>}
-                {message.body && <p className="mt-2 whitespace-pre-wrap text-xs leading-7 text-slate-100">{message.body}</p>}
+                {message.body && (PREMIUM_STICKERS.includes(message.body) ? <div className="mt-2 text-5xl leading-tight" aria-label="استیکر NEXOR">{message.body}</div> : <p className="mt-2 whitespace-pre-wrap text-xs leading-7 text-slate-100">{message.body}</p>)}
                 {message.attachment_path && <MediaAttachment url={message.attachment_url} type={message.attachment_type}/>}
                 <div className="mt-2 flex items-center gap-3 text-[9px] text-slate-500">
                   {message.edited_at && <span>ویرایش‌شده</span>}
@@ -1671,10 +1679,16 @@ export default function App() {
             <Bot size={16}/><span className="flex-1">ربات گزارش NEXOR: لطفاً متن خود را بنویسید تا برای مالک ارسال شود.</span>
             <button onClick={() => setReportBotTarget(null)} aria-label="لغو گزارش"><X size={14}/></button>
           </div>}
+          {showStickerPicker && <div className="mb-2 rounded-2xl border border-amber-300/20 bg-amber-300/5 p-3">
+            <div className="mb-2 flex items-center justify-between"><b className="text-xs text-amber-200">✦ استیکرهای ویژه NEXOR</b><button className="text-xs muted" onClick={()=>setShowStickerPicker(false)}>بستن</button></div>
+            <div className="grid grid-cols-6 gap-2">{PREMIUM_STICKERS.map(sticker=><button key={sticker} type="button" className="grid h-12 place-items-center rounded-xl border border-amber-200/15 bg-black/20 text-2xl hover:bg-amber-200/10" onClick={()=>{setCompose(sticker);setShowStickerPicker(false);}}>{sticker}</button>)}</div>
+            <p className="mt-2 text-[9px] muted">استیکر را انتخاب کن و سپس ارسال را بزن.</p>
+          </div>}
           <div className="flex items-end gap-2 rounded-2xl border border-violet-300/15 bg-[#151528] p-2">
             <label className="grid h-10 w-10 flex-shrink-0 cursor-pointer place-items-center rounded-xl text-slate-400 hover:bg-white/5 hover:text-violet-200" title="افزودن تصویر یا فایل">
               <ImageIcon size={18}/><input id="attachment-input" type="file" className="hidden" accept="image/*,video/mp4,audio/mpeg,audio/mp4,application/pdf" onChange={e=>setFile(e.target.files?.[0]||null)}/>
             </label>
+            {isPremium && <button type="button" className="grid h-10 w-10 flex-shrink-0 place-items-center rounded-xl border border-amber-300/20 bg-amber-300/10 text-amber-200" title="استیکرهای ویژه پرمیوم" onClick={()=>setShowStickerPicker(v=>!v)}>✦</button>}
             <div className="min-w-0 flex-1">
               {file && <div className="mb-1 flex items-center gap-2 text-[10px] text-violet-200">{file.name}<button onClick={()=>setFile(null)}><X size={12}/></button></div>}
               <textarea rows={1} className="max-h-28 min-h-10 w-full resize-y bg-transparent px-2 py-2 text-xs text-white outline-none placeholder:text-slate-600" value={compose} onChange={e=>setCompose(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();sendMessage();}}} placeholder={reportBotTarget ? 'متن گزارش را بنویس…' : replyTarget ? 'پاسخ خود را بنویس…' : 'پیام خود را بنویس…'}/>
@@ -1794,6 +1808,7 @@ export default function App() {
                   <div className="flex flex-wrap gap-1">
                     <button className="btn-soft flex items-center gap-1 text-[10px]" onClick={()=>ownerAction('owner_set_verified',{p_user_id:p.id,p_verified:!p.is_verified,p_note:'Owner panel'},p.is_verified?'تیک آبی برداشته شد.':'تیک آبی فعال شد.')}><BadgeCheck size={13}/>{p.is_verified?'لغو تیک':'تیک آبی'}</button>
                     <button className="btn-soft flex items-center gap-1 text-[10px]" onClick={()=>{const days=window.prompt('مدت VIP به روز را وارد کن:','30');if(days===null)return;const parsed=Number(days);if(!Number.isInteger(parsed)||parsed<1||parsed>3650){setToast('مدت VIP باید عددی بین ۱ تا ۳۶۵۰ روز باشد.');return;}ownerAction('owner_set_vip',{p_user_id:p.id,p_days:parsed},'VIP به مدت '+parsed+' روز ثبت شد.');}}><Crown size={13}/>VIP</button>
+                    <button className="btn-soft flex items-center gap-1 text-[10px]" onClick={()=>{const days=window.prompt('مدت پرمیوم به روز را وارد کن (۰ برای لغو):','30');if(days===null)return;const parsed=Number(days);if(!Number.isInteger(parsed)||parsed<0||parsed>3650){setToast('مدت پرمیوم باید عددی بین ۰ تا ۳۶۵۰ روز باشد.');return;}ownerAction('owner_set_premium',{p_user_id:p.id,p_days:parsed},parsed===0?'پرمیوم کاربر لغو شد.':'پرمیوم به مدت '+parsed+' روز فعال شد.');}}><span>✦</span>{activePremium(p.premium_until)?'تمدید پرمیوم':'پرمیوم'}</button>
                     <button className="btn-danger flex items-center gap-1 text-[10px]" onClick={()=>ownerAction('owner_set_ban',{p_user_id:p.id,p_banned:!p.is_banned,p_reason:'Owner moderation',p_days:null},p.is_banned?'مسدودیت برداشته شد.':'حساب مسدود شد.')}><Ban size={13}/>{p.is_banned?'رفع مسدودیت':'مسدودسازی'}</button>
                   </div>
                 </div>)}
