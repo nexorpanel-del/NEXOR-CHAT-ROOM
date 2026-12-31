@@ -47,6 +47,8 @@ const activeVip = (value?: string | null) => !!value && new Date(value).getTime(
 const initials = (name?: string) => (name || 'N').trim().slice(0, 1).toUpperCase();
 const timeLabel = (value?: string) => value ? new Date(value).toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit' }) : '';
 const shortDate = (value?: string) => value ? new Date(value).toLocaleDateString('fa-IR') : '';
+const normalizeNexorRoute = (hash: string) => hash.replace(/^#\\/nexor\\//i, '#/');
+const makeNexorLink = (path: string) => window.location.origin + import.meta.env.BASE_URL + '#/NEXOR/' + path.replace(/^\\/+/, '');
 
 function Avatar({ person, size = 42 }: { person?: Partial<Person> | null; size?: number }) {
   return <div className="avatar" style={{ width: size, height: size, borderRadius: Math.max(11, size * .32), fontSize: Math.max(13, size * .36) }}>
@@ -257,7 +259,7 @@ export default function App() {
     if (!target || (target.kind !== 'group' && target.kind !== 'channel')) return;
     const item = target.kind === 'group' ? groups.find((x: any) => x.id === target.id) : channels.find((x: any) => x.id === target.id);
     if (!target.isPublic || !item?.slug) { setToast('این فضا خصوصی است؛ از لینک دعوت استفاده کن.'); return; }
-    const link = window.location.origin + import.meta.env.BASE_URL + '#/' + target.kind + '/' + item.slug;
+    const link = makeNexorLink(target.kind.toUpperCase() + '/' + encodeURIComponent(item.slug));
     await navigator.clipboard.writeText(link);
     setToast('لینک عمومی کپی شد.');
   };
@@ -339,7 +341,7 @@ export default function App() {
   }, [target?.id, target?.kind, session?.user.id, loadMessages]);
 
   useEffect(() => {
-    const raw = window.location.hash;
+    const raw = normalizeNexorRoute(window.location.hash);
     if (!session || !raw.startsWith('#/invite/')) return;
     const token = decodeURIComponent(raw.slice('#/invite/'.length));
     if (token.length < 24) return;
@@ -357,7 +359,7 @@ export default function App() {
 
   useEffect(() => {
     if (!session?.user.id) return;
-    const raw = window.location.hash;
+    const raw = normalizeNexorRoute(window.location.hash);
     if (raw.startsWith('#/user/')) {
       const handle = decodeURIComponent(raw.slice('#/user/'.length)).replace(/^@/, '').toLowerCase();
       db.from('profiles').select('id,username,display_name,avatar_url,bio,is_verified,vip_until')
@@ -407,21 +409,48 @@ export default function App() {
   const submitUsernameAuth = async () => {
     const username = authUsername.trim().toLowerCase();
     if (!/^[a-z0-9_]{3,24}$/.test(username)) {
-      setToast('آیدی باید ۳ تا ۲۴ حرف و فقط شامل حروف انگلیسی، عدد یا _ باشد.'); return;
+      setToast('شناسه باید ۳ تا ۲۴ نویسه و شامل حروف انگلیسی، عدد یا زیرخط باشد.');
+      return;
     }
-    if (authPassword.length < 8) { setToast('رمز عبور حداقل ۸ کاراکتر باشد.'); return; }
+    if (authPassword.length < 8) {
+      setToast('رمز عبور باید حداقل ۸ نویسه داشته باشد.');
+      return;
+    }
+
     setAuthBusy(true);
-    const email = authEmailFromUsername(username);
-    const result = authRegister
-      ? await db.auth.signUp({ email, password: authPassword, options: { data: { username, display_name: username } } })
-      : await db.auth.signInWithPassword({ email, password: authPassword });
-    setAuthBusy(false);
-    if (result.error) {
-      setToast((authRegister ? 'ثبت‌نام ناموفق بود: ' : 'ورود ناموفق بود: ') + result.error.message);
-    } else if (authRegister && !result.data.session) {
-      setToast('حساب ساخته شد. برای ورود، تأیید ایمیل در Supabase باید خاموش باشد؛ اگر روشن است مدیر باید آن را غیرفعال کند.');
-    } else {
-      setToast(authRegister ? 'حساب ساخته شد؛ خوش آمدی به NEXOR CHAT.' : 'ورود موفق بود.');
+    try {
+      const email = authEmailFromUsername(username);
+      if (authRegister) {
+        const { data: existing } = await db.from('profiles')
+          .select('id').eq('username', username).maybeSingle();
+        if (existing) {
+          setToast('این شناسه قبلاً انتخاب شده است. شناسه دیگری وارد کن.');
+          return;
+        }
+        const { data, error } = await db.auth.signUp({
+          email,
+          password: authPassword,
+          options: { data: { username, display_name: username } }
+        });
+        if (error) {
+          const message = /already registered|already exists/i.test(error.message)
+            ? 'این شناسه قبلاً ثبت شده است؛ از بخش ورود استفاده کن.'
+            : error.message;
+          setToast('ثبت‌نام کامل نشد: ' + message);
+        } else if (!data.session) {
+          setToast('حساب ثبت شد؛ برای ورود بدون ایمیل باید تأیید ایمیل در تنظیمات حساب غیرفعال باشد.');
+        } else {
+          setToast('حساب شما آماده است. به NEXOR خوش آمدی.');
+        }
+      } else {
+        const { error } = await db.auth.signInWithPassword({ email, password: authPassword });
+        if (error) setToast('ورود انجام نشد؛ شناسه و رمز عبور را بررسی کن.');
+        else setToast('ورود موفق بود. خوش آمدی.');
+      }
+    } catch (error: any) {
+      setToast('ارتباط با سرویس ورود برقرار نشد: ' + (error?.message || 'خطای نامشخص'));
+    } finally {
+      setAuthBusy(false);
     }
   };
 
@@ -497,7 +526,7 @@ export default function App() {
       p_expires_at: new Date(Date.now() + 7 * 86400000).toISOString(), p_max_uses: null
     });
     if (error) { setToast('ساخت لینک دعوت ناموفق بود: ' + error.message); return; }
-    const link = window.location.origin + import.meta.env.BASE_URL + '#/invite/' + data;
+    const link = makeNexorLink('INVITE/' + encodeURIComponent(data));
     await navigator.clipboard.writeText(link);
     setToast('لینک دعوت ۷ روزه کپی شد.');
   };
@@ -536,9 +565,95 @@ export default function App() {
     } finally { setSending(false); }
   };
 
+  const saveProfile = async () => {
+    if (!session) return;
+    const handle = newUsername.trim().toLowerCase();
+    if (!/^[a-z0-9_]{3,24}$/.test(handle)) { setToast('نام کاربری باید ۳ تا ۲۴ حرف انگلیسی، عدد یا زیرخط باشد.'); return; }
+    let avatarUrl = profile?.avatar_url || null;
+    if (avatarFile) {
+      const ext = (avatarFile.name.split('.').pop() || 'jpg').replace(/[^a-z0-9]/gi, '');
+      const path = session.user.id + '/avatar-' + Date.now() + '.' + ext;
+      const upload = await db.storage.from('nexor-avatars').upload(path, avatarFile, { upsert: true, contentType: avatarFile.type });
+      if (upload.error) { setToast('بارگذاری تصویر ناموفق بود: ' + upload.error.message); return; }
+      avatarUrl = db.storage.from('nexor-avatars').getPublicUrl(path).data.publicUrl;
+    }
+    const { error } = await db.from('profiles').update({
+      username: handle, display_name: displayName.trim().slice(0, 60),
+      bio: bio.trim().slice(0, 250), avatar_url: avatarUrl
+    }).eq('id', session.user.id);
+    if (error) setToast('ذخیره پروفایل ناموفق بود: ' + error.message);
+    else { setAvatarFile(null); await loadProfile(session.user.id); setToast('پروفایل ذخیره شد.'); }
+  };
+
+  const reportMessage = async (message: ChatMessage) => {
+    if (!session || !target) return;
+    const reason = window.prompt('دلیل گزارش این پیام چیست؟');
+    if (!reason?.trim()) return;
+    const targetType = target.kind === 'dm' ? 'private_message' : target.kind === 'group' ? 'group_message' : 'channel_message';
+    const { error } = await db.from('reports').insert({
+      reporter_id: session.user.id, target_type: targetType, target_id: message.id, reason: reason.trim()
+    });
+    setToast(error ? 'ثبت گزارش ناموفق بود: ' + error.message : 'گزارش برای بررسی ارسال شد.');
+  };
+
+  const deleteOwnMessage = async (message: ChatMessage) => {
+    if (!target || !session || message.sender_id !== session.user.id) return;
+    const table = target.kind === 'dm' ? 'private_messages' : target.kind === 'group' ? 'group_messages' : 'channel_messages';
+    const { error } = await db.from(table).update({ deleted_at: new Date().toISOString(), body: 'پیام حذف شد' }).eq('id', message.id);
+    if (error) setToast('حذف پیام انجام نشد: ' + error.message);
+    else loadMessages(target);
+  };
+
+  const loadAdmin = useCallback(async () => {
+    if (!isOwner) return;
+    const cutoff = new Date(Date.now() - 120000).toISOString();
+    const [users, reportRows, logs, announcementRows, groupRows, channelRows, userCount, groupCount, channelCount, dmCount, activeCount] = await Promise.all([
+      db.from('profiles').select('id,username,display_name,avatar_url,role,is_verified,vip_until,is_banned,created_at').order('created_at', { ascending: false }).limit(300),
+      db.from('reports').select('*').order('created_at', { ascending: false }).limit(100),
+      db.from('admin_audit_logs').select('*').order('created_at', { ascending: false }).limit(50),
+      db.from('announcements').select('*').order('created_at', { ascending: false }).limit(50),
+      db.from('groups').select('id,name,slug,is_public,created_at').order('created_at', { ascending: false }).limit(100),
+      db.from('channels').select('id,name,slug,is_public,created_at').order('created_at', { ascending: false }).limit(100),
+      db.from('profiles').select('id', { count: 'exact', head: true }),
+      db.from('groups').select('id', { count: 'exact', head: true }),
+      db.from('channels').select('id', { count: 'exact', head: true }),
+      db.from('private_conversations').select('id', { count: 'exact', head: true }),
+      db.from('online_presence').select('user_id', { count: 'exact', head: true }).eq('is_online', true).gte('last_seen', cutoff)
+    ]);
+    if (!users.error) setAdminUsers(users.data || []);
+    if (!reportRows.error) setReports(reportRows.data || []);
+    if (!logs.error) setAuditLogs(logs.data || []);
+    if (!announcementRows.error) setAdminAnnouncements(announcementRows.data || []);
+    if (!groupRows.error) setAdminGroups(groupRows.data || []);
+    if (!channelRows.error) setAdminChannels(channelRows.data || []);
+    setAdminStats({
+      users: userCount.count || 0, groups: groupCount.count || 0,
+      channels: channelCount.count || 0, dms: dmCount.count || 0,
+      active: activeCount.count || 0
+    });
+  }, [isOwner]);
+
+  useEffect(() => { if (tab === 'owner' && isOwner) loadAdmin(); }, [tab, isOwner, loadAdmin]);
+
+  const ownerAction = async (name: string, args: Record<string, any>, success: string) => {
+    const { error } = await db.rpc(name, args);
+    if (error) setToast('عملیات مدیریت ناموفق بود: ' + error.message);
+    else { setToast(success); loadAdmin(); }
+  };
+
+  const reviewReport = async (reportId: string, status: string) => {
+    const { error } = await db.rpc('owner_review_report', { p_report_id: reportId, p_status: status });
+    if (error) setToast('به‌روزرسانی گزارش ناموفق بود: ' + error.message);
+    else { setToast('وضعیت گزارش ذخیره و در تاریخچه مالک ثبت شد.'); loadAdmin(); }
+  };
+
+  const matchingUsers = useMemo(() => adminUsers.filter(p =>
+    !adminQuery || (p.username + ' ' + (p.display_name || '')).toLowerCase().includes(adminQuery.toLowerCase())
+  ), [adminUsers, adminQuery]);
+
   const copyProfileLink = async () => {
     if (!profile) return;
-    const link = window.location.origin + import.meta.env.BASE_URL + '#/user/@' + profile.username;
+    const link = makeNexorLink('USER/@' + encodeURIComponent(profile.username));
     await navigator.clipboard.writeText(link);
     setToast('لینک پروفایل کپی شد.');
   };
@@ -549,31 +664,57 @@ export default function App() {
 
   if (booting) return <div className="min-h-screen grid place-items-center text-violet-200"><div className="glass rounded-3xl p-8 text-center"><div className="text-3xl font-black tracking-[.3em]">NEXOR</div><p className="mt-3 text-sm muted">در حال اتصال امن به سرور…</p></div></div>;
 
-  if (!session) return <div className="min-h-screen flex items-center justify-center p-5">
-    <div className="glass w-full max-w-md rounded-[30px] p-7 sm:p-9 shadow-neon">
-      <div className="mx-auto grid h-16 w-16 place-items-center rounded-2xl border border-violet-300/30 bg-gradient-to-br from-violet-600 to-blue-700 text-3xl font-black shadow-neon">N</div>
-      <div className="mt-5 text-center">
-        <h1 className="text-3xl font-black tracking-[.16em]">NEXOR <span className="text-violet-300">CHAT</span></h1>
-        <p className="mt-2 text-sm muted">پیام‌رسان آنلاین، سریع و خصوصی</p>
-      </div>
-      {!legacyLogin ? <div className="mt-8 space-y-3">
-        <div className="grid grid-cols-2 gap-2"><button className={authRegister?'btn-primary':'btn-soft'} onClick={()=>setAuthRegister(true)}>ثبت‌نام</button><button className={!authRegister?'btn-primary':'btn-soft'} onClick={()=>setAuthRegister(false)}>ورود</button></div>
-        <label className="block text-xs muted">آیدی کاربری</label>
-        <input className="input text-left" dir="ltr" value={authUsername} onChange={e=>setAuthUsername(e.target.value)} placeholder="nexor_user" autoComplete="username" maxLength={24}/>
-        <label className="block text-xs muted">رمز عبور (حداقل ۸ کاراکتر)</label>
-        <input className="input text-left" dir="ltr" type="password" value={authPassword} onChange={e=>setAuthPassword(e.target.value)} placeholder="••••••••" autoComplete={authRegister?'new-password':'current-password'}/>
-        <button className="btn-primary w-full" disabled={authBusy} onClick={submitUsernameAuth}>{authBusy?'در حال انجام…':authRegister?'ساخت حساب و ورود':'ورود به حساب'}</button>
-        <button className="btn-soft w-full text-xs" onClick={()=>setLegacyLogin(true)}>ورود حساب قدیمی مدیر با ایمیل</button>
-        <div className="rounded-xl border border-violet-300/15 bg-violet-400/5 p-3 text-xs leading-7 text-violet-100/80">بدون شماره موبایل و پیامک. آیدی و رمز برای ورود استفاده می‌شود.</div>
-      </div> : <div className="mt-8 space-y-3">
-        <label className="block text-xs muted">ایمیل حساب قدیمی</label><input className="input text-left" dir="ltr" type="email" value={legacyEmail} onChange={e=>setLegacyEmail(e.target.value)} placeholder="owner@example.com" autoComplete="username"/>
-        <label className="block text-xs muted">رمز حساب قدیمی</label><input className="input text-left" dir="ltr" type="password" value={legacyPassword} onChange={e=>setLegacyPassword(e.target.value)} placeholder="••••••••" autoComplete="current-password"/>
-        <button className="btn-primary w-full" disabled={authBusy} onClick={signInLegacy}>{authBusy?'در حال ورود…':'ورود حساب قدیمی'}</button>
-        <button className="btn-soft w-full" onClick={()=>setLegacyLogin(false)}>بازگشت</button>
-      </div>}
-      <p className="mt-5 text-center text-[10px] muted">اتصال امن · NEXOR CHAT</p>
+  if (!session) return <div className="auth-shell min-h-screen px-5 py-10">
+    <div className="auth-layout mx-auto grid w-full max-w-5xl items-stretch gap-5 lg:grid-cols-[1.05fr_.95fr]">
+      <section className="auth-brand-panel glass flex flex-col justify-between rounded-[28px] p-7 sm:p-10">
+        <div>
+          <div className="brand-kicker">NEXOR · COMMUNICATION PLATFORM</div>
+          <div className="brand-mark mt-8">N</div>
+          <h1 className="mt-7 text-3xl font-black leading-tight sm:text-4xl">ارتباطاتت را<br/><span className="brand-accent">یکپارچه مدیریت کن.</span></h1>
+          <p className="mt-5 max-w-lg text-sm leading-8 text-slate-300">
+            گفت‌وگوهای خصوصی، گروه‌های اختصاصی و کانال‌های اطلاع‌رسانی؛ در محیطی منظم و یکپارچه برای ارتباط روزمره.
+          </p>
+          <div className="mt-8 grid gap-3 sm:grid-cols-2">
+            <div className="auth-feature"><MessageCircle size={18}/><div><strong>گفت‌وگوی مستقیم</strong><span>ارتباط ساده و بی‌واسطه</span></div></div>
+            <div className="auth-feature"><Users size={18}/><div><strong>گروه‌های اختصاصی</strong><span>همراهی و تبادل نظر</span></div></div>
+            <div className="auth-feature"><Radio size={18}/><div><strong>کانال‌های اطلاع‌رسانی</strong><span>محتوا در یک فضای متمرکز</span></div></div>
+            <div className="auth-feature"><ShieldCheck size={18}/><div><strong>حساب شخصی</strong><span>ورود با شناسه و رمز عبور</span></div></div>
+          </div>
+        </div>
+        <div className="mt-9 border-t border-white/10 pt-5 text-[11px] tracking-wide text-slate-400">NEXOR CHAT <span className="mx-2 text-slate-600">/</span> ارتباط، ساده‌تر و منسجم‌تر</div>
+      </section>
+
+      <section className="auth-card glass rounded-[28px] p-6 sm:p-9">
+        <div className="flex items-center justify-between gap-3">
+          <div><div className="text-xs font-bold tracking-[.22em] text-violet-200">NEXOR ACCOUNT</div><div className="mt-2 text-xl font-extrabold">ورود به فضای کاربری</div></div>
+          <div className="auth-mini-mark">N</div>
+        </div>
+        {!legacyLogin ? <>
+          <div className="mt-7 grid grid-cols-2 gap-2 rounded-2xl bg-black/20 p-1.5">
+            <button className={authRegister?'auth-tab active':'auth-tab'} onClick={()=>setAuthRegister(true)}>ایجاد حساب</button>
+            <button className={!authRegister?'auth-tab active':'auth-tab'} onClick={()=>setAuthRegister(false)}>ورود</button>
+          </div>
+          <p className="mt-5 text-sm leading-7 text-slate-300">{authRegister?'شناسه دلخواهت را انتخاب کن و حساب خود را بساز.':'با شناسه کاربری و رمز عبور وارد حساب خود شو.'}</p>
+          <form className="mt-5 space-y-4" onSubmit={e=>{e.preventDefault();submitUsernameAuth();}}>
+            <div><label className="mb-2 block text-xs font-semibold text-slate-300">شناسه کاربری</label><input className="input text-left" dir="ltr" value={authUsername} onChange={e=>setAuthUsername(e.target.value)} placeholder="your_username" autoComplete="username" maxLength={24} required /></div>
+            <div><label className="mb-2 block text-xs font-semibold text-slate-300">رمز عبور</label><input className="input text-left" dir="ltr" type="password" value={authPassword} onChange={e=>setAuthPassword(e.target.value)} placeholder="حداقل ۸ نویسه" autoComplete={authRegister?'new-password':'current-password'} minLength={8} required /></div>
+            <button type="submit" className="btn-primary w-full py-3" disabled={authBusy}>{authBusy?'در حال بررسی…':authRegister?'ایجاد حساب و ادامه':'ورود به NEXOR CHAT'}</button>
+          </form>
+          <button className="mt-4 w-full text-center text-xs text-slate-400 transition hover:text-violet-200" onClick={()=>setLegacyLogin(true)}>ورود با ایمیل برای حساب‌های قبلی</button>
+          <div className="auth-note mt-6">ورود کاربران جدید با شناسه و رمز انجام می‌شود؛ نیازی به شماره موبایل نیست.</div>
+        </> : <>
+          <p className="mt-5 text-sm leading-7 text-slate-300">برای ورود به حسابی که پیش‌تر با ایمیل ساخته شده، اطلاعات همان حساب را وارد کن.</p>
+          <div className="mt-5 space-y-4">
+            <div><label className="mb-2 block text-xs font-semibold text-slate-300">ایمیل حساب</label><input className="input text-left" dir="ltr" type="email" value={legacyEmail} onChange={e=>setLegacyEmail(e.target.value)} placeholder="name@example.com" autoComplete="username"/></div>
+            <div><label className="mb-2 block text-xs font-semibold text-slate-300">رمز عبور</label><input className="input text-left" dir="ltr" type="password" value={legacyPassword} onChange={e=>setLegacyPassword(e.target.value)} placeholder="رمز عبور حساب" autoComplete="current-password"/></div>
+            <button className="btn-primary w-full py-3" disabled={authBusy} onClick={signInLegacy}>{authBusy?'در حال ورود…':'ورود به حساب موجود'}</button>
+            <button className="btn-soft w-full" onClick={()=>setLegacyLogin(false)}>بازگشت</button>
+          </div>
+        </>}
+        <div className="mt-7 border-t border-white/10 pt-5 text-center text-[10px] tracking-wide text-slate-500">NEXOR CHAT · YOUR SPACE TO CONNECT</div>
+      </section>
     </div>
-    {notice && <div className="fixed bottom-5 left-5 right-5 mx-auto max-w-xl rounded-xl border border-violet-400/30 bg-[#201b3d] p-3 text-sm shadow-xl">{notice}</div>}
+    {notice && <div className="fixed bottom-5 left-5 right-5 z-50 mx-auto max-w-xl rounded-xl border border-violet-400/30 bg-[#171b30] p-3 text-sm shadow-xl">{notice}</div>}
   </div>;
 
   const isVip = activeVip(profile?.vip_until);
@@ -592,7 +733,7 @@ export default function App() {
     <aside className="glass sticky top-0 flex h-screen min-h-0 flex-col border-y-0 border-r-0 p-4">
       <div className="flex items-center gap-3 px-1 pb-6 pt-2">
         <div className="grid h-11 w-11 place-items-center rounded-2xl border border-violet-200/30 bg-gradient-to-br from-violet-600 to-blue-700 text-xl font-black shadow-neon">N</div>
-        <div className="sidebar-copy min-w-0"><div className="font-black tracking-[.18em]">NEXOR CHAT</div><div className="text-[10px] tracking-[.25em] text-violet-300/70">REALTIME MESSENGER</div></div>
+        <div className="sidebar-copy min-w-0"><div className="font-black tracking-[.18em]">NEXOR CHAT</div><div className="text-[10px] tracking-[.25em] text-violet-300/70">PRIVATE MESSAGING</div></div>
       </div>
       <div className="sidebar-label mb-2 px-2 text-[10px] font-bold tracking-widest text-slate-500">منوی اصلی</div>
       <nav className="space-y-1">
@@ -653,7 +794,7 @@ export default function App() {
           </div>
           <div className="min-w-0">
             <div className="truncate text-sm font-bold">{target?.title || (tab==='owner'?'مدیریت مالک':tab==='discover'?'جستجوی سراسری':tab==='groups'?'گروه‌های NEXOR':tab==='channels'?'کانال‌های NEXOR':tab==='profile'?'پروفایل من':'پیام‌رسان NEXOR')}</div>
-            <div className="mt-1 text-[10px] muted">{target ? (target.kind==='dm'?'گفتگوی خصوصی دونفره':target.kind==='group'?'گفتگوی گروهی':'کانال انتشار محتوا') : 'ارتباط همگام‌شده بین وب و اندروید'}</div>
+            <div className="mt-1 text-[10px] muted">{target ? (target.kind==='dm'?'گفتگوی خصوصی دونفره':target.kind==='group'?'گفتگوی گروهی':'کانال انتشار محتوا') : 'گفت‌وگو، گروه و کانال در یک فضای یکپارچه'}</div>
           </div>
         </div>
         <div className="flex items-center gap-3">
@@ -667,7 +808,7 @@ export default function App() {
       {target ? <section className="flex min-h-0 flex-1 flex-col">
         <div className="flex flex-shrink-0 items-center justify-between border-b border-white/5 px-4 py-3 sm:px-7">
           <div className="flex items-center gap-2 text-xs muted">
-            {target.kind==='dm' ? <><span className="online-dot"/><span>پیام خصوصی رمزنگاری‌شده در سطح دسترسی</span></> : target.kind==='group' ? <><Users size={14}/><span>{target.isPublic?'گروه عمومی':'گروه خصوصی'}</span></> : <><Radio size={14}/><span>{target.isPublic?'کانال عمومی':'کانال خصوصی'}</span></>}
+            {target.kind==='dm' ? <><span className="online-dot"/><span>گفت‌وگوی خصوصی دونفره</span></> : target.kind==='group' ? <><Users size={14}/><span>{target.isPublic?'گروه عمومی':'گروه خصوصی'}</span></> : <><Radio size={14}/><span>{target.isPublic?'کانال عمومی':'کانال خصوصی'}</span></>}
           </div>
           {target.kind!=='dm' && !target.joined && <button className="btn-primary text-xs" onClick={() => target.isPublic && joinSpace(target.kind as 'group'|'channel',target.id)}>عضویت در فضا</button>}
           {target.kind!=='dm' && target.joined && <div className="flex items-center gap-2">
@@ -733,11 +874,11 @@ export default function App() {
       </section> : <section className="scrollbar flex-1 overflow-y-auto p-4 sm:p-7">
         {tab==='inbox' && <div className="mx-auto flex min-h-full max-w-3xl flex-col items-center justify-center text-center">
           <div className="grid h-24 w-24 place-items-center rounded-[30px] border border-violet-300/20 bg-gradient-to-br from-violet-500/20 to-blue-500/10 text-violet-200 shadow-neon"><MessageCircle size={42}/></div>
-          <h2 className="mt-6 text-2xl font-black">به NEXOR CHAT خوش آمدی</h2>
+          <h2 className="mt-6 text-2xl font-black">فضای ارتباطی NEXOR</h2>
           {announcements.length>0 && <div className="mt-5 w-full space-y-2 text-right">
             {announcements.map(a=><div key={a.id} className="glass rounded-xl border border-sky-300/20 p-3"><div className="flex items-center gap-2 text-xs font-bold text-sky-100"><Bell size={14}/>{a.title}</div><p className="mt-1 whitespace-pre-wrap text-xs leading-6 text-slate-300">{a.body}</p></div>)}
           </div>}
-          <p className="mt-3 max-w-lg text-sm leading-8 muted">یک گفتگوی خصوصی را از جستجو شروع کن، یا وارد یکی از گروه‌ها و کانال‌ها شو. پیام‌های وب و اپ اندروید از یک دیتابیس مشترک استفاده می‌کنند.</p>
+          <p className="mt-3 max-w-lg text-sm leading-8 muted">گفت‌وگوی تازه‌ای را آغاز کن، به گروه‌های موردعلاقه بپیوند یا کانال خودت را بساز. همه ابزارهای ارتباطی در یک فضای یکپارچه در دسترس تو هستند.</p>
           <button className="btn-primary mt-6 flex items-center gap-2" onClick={()=>setTab('discover')}><Search size={16}/> پیدا کردن کاربران</button>
           <div className="mt-10 grid w-full grid-cols-2 gap-3 sm:grid-cols-4">
             {[['گفتگوها',dms.length],['گروه‌ها',groups.length],['کانال‌ها',channels.length],['آنلاین',onlineCount]].map(x=><div key={x[0]} className="glass rounded-2xl p-4"><div className="text-2xl font-black text-violet-200">{x[1]}</div><div className="mt-1 text-[10px] muted">{x[0]}</div></div>)}
@@ -747,7 +888,7 @@ export default function App() {
         {tab==='discover' && <div className="mx-auto max-w-4xl">
           <div className="glass rounded-2xl p-4 sm:p-5">
             <h2 className="text-lg font-bold">جستجوی سراسری</h2>
-            <p className="mt-1 text-xs muted">کاربران، گروه‌های عمومی و کانال‌های عمومی را پیدا کن.</p>
+            <p className="mt-1 text-xs muted">افراد، گروه‌ها و کانال‌های عمومی را جست‌وجو کن.</p>
             <div className="mt-4 flex gap-2"><input className="input" value={searchText} onChange={e=>setSearchText(e.target.value)} onKeyDown={e=>e.key==='Enter'&&doSearch()} placeholder="نام کاربری یا نام نمایشی…"/><button className="btn-primary" onClick={doSearch} disabled={searching}><Search size={17}/></button></div>
           </div>
           <div className="mt-7">
@@ -763,14 +904,14 @@ export default function App() {
         </div>}
 
         {tab==='groups' && <div className="mx-auto max-w-4xl">
-          <div className="mb-5 flex items-center justify-between"><div><h2 className="text-lg font-bold">گروه‌های گفتگو</h2><p className="mt-1 text-xs muted">گروه خصوصی یا عمومی بساز و اعضا را دعوت کن.</p></div><button className="btn-primary flex items-center gap-2 text-xs" onClick={()=>createSpace('group')}><Plus size={15}/> ساخت گروه</button></div>
+          <div className="mb-5 flex items-center justify-between"><div><h2 className="text-lg font-bold">گروه‌های گفتگو</h2><p className="mt-1 text-xs muted">فضای گفت‌وگوی خودت را ایجاد کن و اعضا را دعوت کن.</p></div><button className="btn-primary flex items-center gap-2 text-xs" onClick={()=>createSpace('group')}><Plus size={15}/> ساخت گروه</button></div>
           <div className="grid gap-3 sm:grid-cols-2">
             {groups.map(g=><div key={g.id} className="glass rounded-2xl p-4"><div className="flex items-start gap-3"><div className="grid h-11 w-11 place-items-center rounded-2xl bg-violet-500/15 text-violet-200"><Users size={20}/></div><div className="min-w-0 flex-1"><div className="truncate text-sm font-bold">{g.name}</div><div className="mt-1 text-[10px] muted">{g.is_public?'عمومی':'خصوصی'} · {g.membership?.role||'غیرعضو'}</div></div>{!g.is_public&&<Shield size={15} className="text-slate-500"/>}</div><p className="mt-3 min-h-10 text-xs leading-6 muted">{g.description||'بدون توضیحات'}</p><div className="mt-3 flex gap-2">{g.membership?<button className="btn-primary flex-1 text-xs" onClick={()=>openTarget({id:g.id,kind:'group',title:g.name,isPublic:g.is_public,joined:true,role:g.membership.role},'groups')}>باز کردن گفتگو</button>:g.is_public?<button className="btn-soft flex-1 text-xs" onClick={()=>joinSpace('group',g.id)}>عضویت</button>:<span className="flex-1 text-center text-[10px] muted">نیازمند لینک دعوت</span>}</div></div>)}
           </div>
         </div>}
 
         {tab==='channels' && <div className="mx-auto max-w-4xl">
-          <div className="mb-5 flex items-center justify-between"><div><h2 className="text-lg font-bold">کانال‌ها</h2><p className="mt-1 text-xs muted">کانال بساز و برای اعضا پست منتشر کن.</p></div><button className="btn-primary flex items-center gap-2 text-xs" onClick={()=>createSpace('channel')}><Plus size={15}/> ساخت کانال</button></div>
+          <div className="mb-5 flex items-center justify-between"><div><h2 className="text-lg font-bold">کانال‌ها</h2><p className="mt-1 text-xs muted">کانال اختصاصی ایجاد کن و اطلاع‌رسانی منظم داشته باش.</p></div><button className="btn-primary flex items-center gap-2 text-xs" onClick={()=>createSpace('channel')}><Plus size={15}/> ساخت کانال</button></div>
           <div className="grid gap-3 sm:grid-cols-2">
             {channels.map(c=><div key={c.id} className="glass rounded-2xl p-4"><div className="flex items-start gap-3"><div className="grid h-11 w-11 place-items-center rounded-2xl bg-sky-500/15 text-sky-200"><Radio size={20}/></div><div className="min-w-0 flex-1"><div className="truncate text-sm font-bold">{c.name}</div><div className="mt-1 text-[10px] muted">{c.is_public?'عمومی':'خصوصی'} · {c.membership?.role||'غیرمشترک'}</div></div>{!c.is_public&&<Shield size={15} className="text-slate-500"/>}</div><p className="mt-3 min-h-10 text-xs leading-6 muted">{c.description||'بدون توضیحات'}</p><div className="mt-3 flex gap-2">{c.membership?<button className="btn-primary flex-1 text-xs" onClick={()=>openTarget({id:c.id,kind:'channel',title:c.name,isPublic:c.is_public,joined:true,role:c.membership.role},'channels')}>مشاهده کانال</button>:c.is_public?<button className="btn-soft flex-1 text-xs" onClick={()=>joinSpace('channel',c.id)}>اشتراک</button>:<span className="flex-1 text-center text-[10px] muted">نیازمند دعوت</span>}</div></div>)}
           </div>
@@ -785,16 +926,6 @@ export default function App() {
               <label className="text-xs muted">بیوگرافی</label><textarea className="input min-h-24 resize-y" value={bio} onChange={e=>setBio(e.target.value)} maxLength={250}/>
               <label className="text-xs muted">عکس پروفایل</label><input className="input text-xs" type="file" accept="image/*" onChange={e=>setAvatarFile(e.target.files?.[0]||null)}/>
               <div className="flex flex-wrap gap-2"><button className="btn-primary" onClick={saveProfile}>ذخیره تغییرات</button><button className="btn-soft flex items-center gap-2" onClick={copyProfileLink}><Copy size={14}/> کپی لینک پروفایل</button></div>
-              {!session.user.phone_confirmed_at && <div className="mt-4 rounded-2xl border border-sky-300/20 bg-sky-300/5 p-4">
-                <div className="text-xs font-bold text-sky-100">اتصال شماره موبایل به همین حساب</div>
-                <p className="mt-1 text-[10px] leading-6 muted">برای حساب‌های قدیمی که با ایمیل ساخته شده‌اند. با این روش شناسه کاربر و دسترسی مالک تغییر نمی‌کند.</p>
-                {!phoneLinkSent ? <div className="mt-3 flex flex-wrap gap-2">
-                  <input className="input min-w-0 flex-1 text-left" dir="ltr" value={phoneLink} onChange={e=>setPhoneLink(e.target.value)} placeholder="+994501234567"/>
-                  <button className="btn-soft text-xs" onClick={requestPhoneLink}>ارسال کد اتصال</button>
-                </div> : <div className="mt-3 flex flex-wrap gap-2">
-                  <input className="input min-w-0 flex-1 text-center tracking-[.4em]" dir="ltr" inputMode="numeric" maxLength={6} value={phoneLinkOtp} onChange={e=>setPhoneLinkOtp(e.target.value.replace(/\D/g,'').slice(0,6))} placeholder="••••••"/>
-                  <button className="btn-primary text-xs" onClick={confirmPhoneLink}>تأیید شماره</button>
-                </div>}
               </div>}
             </div>
           </div>
