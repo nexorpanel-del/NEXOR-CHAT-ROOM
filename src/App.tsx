@@ -309,6 +309,7 @@ function WarbotPanel({
         </div>
         <span className="warbot-event-bonus">+۳<br/>امتیاز</span>
       </div>
+      <div className="warbot-progress"><span style={{width: Math.min(100, (game.round_number / game.max_rounds) * 100) + '%'}}/></div>
       <div className="warbot-round-row">
         <div><span>بازیکن‌ها</span><b>{players.length} / ۱۸</b></div>
         {game.status === 'active' && <div><span>دور</span><b>{game.round_number} / {game.max_rounds}</b></div>}
@@ -345,9 +346,9 @@ function WarbotPanel({
             {me.resources < 1 && <span className="is-warning">⚡ منابع کم؛ اقتصاد را تقویت کن</span>}
           </div>
           {!me.acted_this_round ? <div className="warbot-action-grid">
-            {actionButtons.map(item => <button key={item.id} className="warbot-action-button" onClick={() => onAction(item.id)} disabled={!!busy}>
+            {actionButtons.map(item => <button key={item.id} className={'warbot-action-button ' + (game.world_event_action === item.id ? 'is-event-bonus' : '')} onClick={() => onAction(item.id)} disabled={!!busy}>
               <span className="warbot-action-icon">{item.icon}</span>
-              <span className="warbot-action-copy"><b>{item.title}</b><small>{item.detail}</small></span>
+              <span className="warbot-action-copy"><b>{item.title}</b><small>{item.detail}</small>{game.world_event_action === item.id && <em>پاداش رویداد این دور</em>}</span>
               {busy === item.id && <span className="warbot-spinner"/>}
             </button>)}
           </div> : <div className="warbot-wait">نوبتت ثبت شد؛ تا اقدام بقیه بازیکن‌ها منتظر بمان.</div>}
@@ -937,12 +938,6 @@ export default function App() {
     };
   }, [target?.id, target?.kind, target?.joined, session?.user.id, warbotOpen]);
 
-  const openWarbot = () => {
-    if (!target || target.kind !== 'group' || !target.joined) return;
-    setWarbotOpen(true);
-    actWarbot('start');
-  };
-
   const actWarbot = async (action: string) => {
     if (!target || target.kind !== 'group' || !session || warbotBusy) return;
     setWarbotBusy(action);
@@ -957,6 +952,12 @@ export default function App() {
     } finally {
       setWarbotBusy(null);
     }
+  };
+
+  const openWarbot = () => {
+    if (!target || target.kind !== 'group' || !target.joined) return;
+    setWarbotOpen(true);
+    actWarbot('start');
   };
 
   useEffect(() => {
