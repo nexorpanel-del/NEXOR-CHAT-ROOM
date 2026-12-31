@@ -59,6 +59,8 @@ const normalizeNexorRoute = (hash: string) => {
 const makeNexorLink = (path: string) => window.location.origin + import.meta.env.BASE_URL + '#/NEXOR/' + path.replace(/^\/+/, '');
 const cacheKey = (userId: string, part: string) => 'nexor-chat:v4:' + userId + ':' + part;
 const targetCacheKey = (userId: string, target: Target) => cacheKey(userId, 'messages:' + target.kind + ':' + target.id);
+const activeTargetMatches = (left?: Target | null, right?: Target | null) =>
+  !!left && !!right && left.kind === right.kind && left.id === right.id;
 function readNexorCache<T>(key: string, fallback: T): T {
   try {
     const raw = window.localStorage.getItem(key);
@@ -337,7 +339,7 @@ export default function App() {
 
     let messageQuery = db.from(table).select('*').eq(column, selected.id).is('deleted_at', null);
     if (mode === 'delta' && cursor) {
-      messageQuery = messageQuery.gte('created_at', cursor).order('created_at', { ascending: true }).limit(100);
+      messageQuery = messageQuery.gt('created_at', cursor).order('created_at', { ascending: true }).limit(100);
     } else {
       messageQuery = messageQuery.order('created_at', { ascending: false }).limit(250);
     }
@@ -358,7 +360,7 @@ export default function App() {
     const currentRows = mode === 'initial'
       ? readNexorCache<ChatMessage[]>(key, [])
       : [];
-    const existing = mode === 'initial' ? currentRows : [];
+    const existing = currentRows;
     const knownIds = new Set(existing.map((message: ChatMessage) => message.id));
     const newRows = rows.filter((message: any) => !knownIds.has(message.id));
     const senderIds = Array.from(new Set(rows.map((message: any) => message.sender_id).filter(Boolean)))
@@ -385,7 +387,7 @@ export default function App() {
       readByPeer: !!peerLastReadAt && message.sender_id === userId &&
         new Date(peerLastReadAt).getTime() >= new Date(message.created_at).getTime()
     }));
-    if (activeTargetRef.current?.id !== selected.id) return;
+    if (!activeTargetMatches(activeTargetRef.current, selected)) return;
 
     const merged = mode === 'initial' ? mergeChatMessages(existing, enriched) : enriched;
     setMessages((current: ChatMessage[]) => mergeChatMessages(current, merged));
@@ -447,7 +449,7 @@ export default function App() {
     };
 
     const applyMessageEvent = async (payload: any) => {
-      if (activeTargetRef.current?.id !== target.id) return;
+      if (!activeTargetMatches(activeTargetRef.current, target)) return;
       const row = payload.eventType === 'DELETE' ? payload.old : payload.new;
       if (!row?.id) return;
       if (payload.eventType === 'DELETE' || row.deleted_at) {
@@ -476,7 +478,7 @@ export default function App() {
       if (!currentCursor || new Date(row.created_at).getTime() > new Date(currentCursor).getTime()) {
         messageCursorRef.current[key] = row.created_at;
       }
-      if (selectedDmIsOpen(target)) {
+      if (target.kind === 'dm') {
         setDms((items: any[]) => items.map(item => item.id === target.id ? {
           ...item, last_message: row, updated_at: row.created_at, unread: 0
         } : item));
@@ -504,7 +506,7 @@ export default function App() {
       window.clearInterval(pollTimer);
       messageLoadId.current += 1;
       if (activeChannel.current) { db.removeChannel(activeChannel.current); activeChannel.current = null; }
-      if (activeTargetRef.current?.id === target.id) activeTargetRef.current = null;
+      if (activeTargetMatches(activeTargetRef.current, target)) activeTargetRef.current = null;
     };
   }, [target?.id, target?.kind, session?.user.id, loadMessages]);
 
@@ -1129,7 +1131,7 @@ export default function App() {
     const entries: InboxEntry[] = [];
     dms.forEach((dm: any) => entries.push({
       key: 'dm-' + dm.id, kind: 'dm', title: dm.peer?.display_name || '@' + (dm.peer?.username || 'کاربر'),
-      preview: dm.unread > 0 ? 'پیام جدید داری' : 'گفتگوی خصوصی', timestamp: dm.updated_at,
+      preview: dm.last_message?.body || (dm.unread > 0 ? 'پیام جدید داری' : 'گفتگوی خصوصی'), timestamp: dm.last_message?.created_at || dm.updated_at,
       unread: Number(dm.unread || 0), person: dm.peer || null,
       target: { id: dm.id, kind: 'dm', peerId: dm.peerId, title: dm.peer?.display_name || '@' + (dm.peer?.username || 'کاربر') }
     }));
