@@ -681,11 +681,38 @@ export default function App() {
 
   useEffect(() => {
     let alive = true;
-    db.auth.getSession().then(({ data }: any) => {
-      if (alive) { setSession(data.session || null); setBooting(false); }
-    }).catch(() => { if (alive) setBooting(false); });
-    const { data } = db.auth.onAuthStateChange((_event: string, next: Session | null) => setSession(next));
-    return () => { alive = false; data.subscription.unsubscribe(); };
+    let sessionReceived = false;
+    const bootTimeout = window.setTimeout(() => {
+      if (!alive || sessionReceived) return;
+      // Never leave the app on an endless startup screen if session storage is delayed.
+      setBooting(false);
+      setNotice('بازیابی نشست زمان‌بر شده است؛ صفحه ورود نمایش داده شد. اتصال اینترنت را بررسی کن.');
+    }, 10000);
+
+    const finishSession = (next: Session | null) => {
+      if (!alive) return;
+      sessionReceived = true;
+      window.clearTimeout(bootTimeout);
+      setSession(next);
+      setBooting(false);
+    };
+
+    db.auth.getSession().then(({ data, error }: any) => {
+      if (!alive) return;
+      finishSession(data?.session || null);
+      if (error) setNotice('بازیابی نشست ناموفق بود: ' + error.message);
+    }).catch((error: any) => {
+      if (!alive) return;
+      finishSession(null);
+      setNotice('خطا در بازیابی نشست: ' + (error?.message || 'خطای نامشخص'));
+    });
+
+    const { data } = db.auth.onAuthStateChange((_event: string, next: Session | null) => finishSession(next));
+    return () => {
+      alive = false;
+      window.clearTimeout(bootTimeout);
+      data.subscription.unsubscribe();
+    };
   }, []);
 
   useEffect(() => {
