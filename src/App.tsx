@@ -571,21 +571,56 @@ export default function App() {
   const saveProfile = async () => {
     if (!session) return;
     const handle = newUsername.trim().toLowerCase();
-    if (!/^[a-z0-9_]{3,24}$/.test(handle)) { setToast('نام کاربری باید ۳ تا ۲۴ حرف انگلیسی، عدد یا زیرخط باشد.'); return; }
+    if (!/^[a-z0-9_]{3,24}$/.test(handle)) {
+      setToast('نام کاربری باید ۳ تا ۲۴ حرف انگلیسی، عدد یا زیرخط باشد.');
+      return;
+    }
+
+    const previousHandle = (profile?.username || '').toLowerCase();
+    if (handle !== previousHandle) {
+      const { data: duplicate, error: lookupError } = await db.from('profiles')
+        .select('id').eq('username', handle).neq('id', session.user.id).maybeSingle();
+      if (lookupError) { setToast('بررسی شناسه انجام نشد: ' + lookupError.message); return; }
+      if (duplicate) { setToast('این شناسه قبلاً انتخاب شده است.'); return; }
+    }
+
     let avatarUrl = profile?.avatar_url || null;
     if (avatarFile) {
       const ext = (avatarFile.name.split('.').pop() || 'jpg').replace(/[^a-z0-9]/gi, '');
       const path = session.user.id + '/avatar-' + Date.now() + '.' + ext;
-      const upload = await db.storage.from('nexor-avatars').upload(path, avatarFile, { upsert: true, contentType: avatarFile.type });
+      const upload = await db.storage.from('nexor-avatars').upload(path, avatarFile, {
+        upsert: true, contentType: avatarFile.type
+      });
       if (upload.error) { setToast('بارگذاری تصویر ناموفق بود: ' + upload.error.message); return; }
       avatarUrl = db.storage.from('nexor-avatars').getPublicUrl(path).data.publicUrl;
     }
+
+    const usernameLogin = (session.user.email || '').toLowerCase().endsWith('@login.nexor-chat.invalid');
+    let authEmailChanged = false;
+    if (usernameLogin && handle !== previousHandle) {
+      const { error: authError } = await db.auth.updateUser({ email: authEmailFromUsername(handle) });
+      if (authError) {
+        setToast('به‌روزرسانی شناسه ورود انجام نشد: ' + authError.message);
+        return;
+      }
+      authEmailChanged = true;
+    }
+
     const { error } = await db.from('profiles').update({
       username: handle, display_name: displayName.trim().slice(0, 60),
       bio: bio.trim().slice(0, 250), avatar_url: avatarUrl
     }).eq('id', session.user.id);
-    if (error) setToast('ذخیره پروفایل ناموفق بود: ' + error.message);
-    else { setAvatarFile(null); await loadProfile(session.user.id); setToast('پروفایل ذخیره شد.'); }
+
+    if (error) {
+      if (authEmailChanged && previousHandle) {
+        await db.auth.updateUser({ email: authEmailFromUsername(previousHandle) });
+      }
+      setToast('ذخیره پروفایل ناموفق بود: ' + error.message);
+    } else {
+      setAvatarFile(null);
+      await loadProfile(session.user.id);
+      setToast('پروفایل ذخیره شد.');
+    }
   };
 
   const reportMessage = async (message: ChatMessage) => {
