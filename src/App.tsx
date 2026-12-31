@@ -120,7 +120,13 @@ const CUSTOM_EMOJIS = [
   {token:':nx_masked:',name:'ماسک',group:'gaming',col:2,row:3},
   {token:':nx_love:',name:'LOVE',group:'premium',col:3,row:3},
   {token:':nx_diamond:',name:'الماس',group:'premium',col:4,row:3},
-  {token:':nx_throne:',name:'تخت پادشاهی',group:'premium',col:5,row:3}
+  {token:':nx_throne:',name:'تخت پادشاهی',group:'premium',col:5,row:3},
+  {token:':nx_crown:',name:'تاج قدیمی',group:'premium',col:2,row:0,legacy:true},
+  {token:':nx_iran_star:',name:'نشان ایران قدیمی',group:'iran',col:3,row:1,legacy:true},
+  {token:':nx_silence:',name:'سکوت قدیمی',group:'gaming',col:2,row:3,legacy:true},
+  {token:':nx_rush:',name:'راش قدیمی',group:'gaming',col:0,row:2,legacy:true},
+  {token:':nx_fire:',name:'آتش قدیمی',group:'gaming',col:4,row:1,legacy:true},
+  {token:':nx_shock:',name:'تعجب قدیمی',group:'premium',col:2,row:3,legacy:true}
 ] as const;
 const hasPremiumEmoji = (value?: string | null) => !!value && CUSTOM_EMOJIS.some(emoji => value.includes(emoji.token));
 function PremiumEmoji({ emoji, size = 28 }: { emoji: typeof CUSTOM_EMOJIS[number]; size?: number }) {
@@ -1795,7 +1801,7 @@ export default function App() {
               <button type="button" onClick={()=>setStickerPack('iran')} className={'rounded-xl border px-2 py-2 text-[10px] '+(stickerPack==='iran'?'border-amber-300/40 bg-amber-400/15 text-amber-100':'border-white/10 bg-black/20 muted')}>🇮🇷 ایران</button>
               <button type="button" onClick={()=>setStickerPack('premium')} className={'rounded-xl border px-2 py-2 text-[10px] '+(stickerPack==='premium'?'border-violet-300/40 bg-violet-500/15 text-violet-100':'border-white/10 bg-black/20 muted')}>👑 ویژه</button>
             </div>
-            <div className="grid grid-cols-5 gap-2">{CUSTOM_EMOJIS.filter(item=>item.group===(stickerPack==='headshot'?'gaming':stickerPack==='nexor'?'brand':stickerPack)).map(emoji=><button key={emoji.token} type="button" title={emoji.name} className="grid min-h-[72px] place-items-center rounded-xl border border-violet-300/20 bg-[#171324] p-1 hover:border-rose-300/50 hover:bg-[#21152f]" onClick={()=>{setCompose(current=>emoji.token+(current.trim()?' '+current.trimStart():' '));setShowStickerPicker(false);}}><PremiumEmoji emoji={emoji} size={36}/><span className="text-[9px] font-bold text-slate-200">{emoji.name}</span></button>)}</div>
+            <div className="grid grid-cols-5 gap-2">{CUSTOM_EMOJIS.filter(item=>!item.legacy && item.group===(stickerPack==='headshot'?'gaming':stickerPack==='nexor'?'brand':stickerPack)).map(emoji=><button key={emoji.token} type="button" title={emoji.name} className="grid min-h-[72px] place-items-center rounded-xl border border-violet-300/20 bg-[#171324] p-1 hover:border-rose-300/50 hover:bg-[#21152f]" onClick={()=>{setCompose(current=>emoji.token+(current.trim()?' '+current.trimStart():' '));setShowStickerPicker(false);}}><PremiumEmoji emoji={emoji} size={36}/><span className="text-[9px] font-bold text-slate-200">{emoji.name}</span></button>)}</div>
             
           </div>}
           <div className="flex items-end gap-2 rounded-2xl border border-violet-300/15 bg-[#151528] p-2">
