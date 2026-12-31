@@ -1183,9 +1183,9 @@ export default function App() {
     else { setToast('وضعیت گزارش ذخیره و در تاریخچه مالک ثبت شد.'); loadAdmin(); }
   };
 
-  const matchingUsers = useMemo(() => adminUsers.filter(p =>
+  const matchingUsers = adminUsers.filter(p =>
     !adminQuery || (p.username + ' ' + (p.display_name || '')).toLowerCase().includes(adminQuery.toLowerCase())
-  ), [adminUsers, adminQuery]);
+  );
 
   const copyProfileLink = async () => {
     if (!profile) return;
