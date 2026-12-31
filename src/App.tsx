@@ -289,6 +289,11 @@ function WarbotPanel({
         {game.status === 'lobby' ? 'اتاق انتظار' : game.status === 'active' ? 'در حال بازی' : 'پایان بازی'}
       </span>}
     </div>
+    <div className="warbot-reply">
+      <div className="warbot-reply-avatar"><Bot size={17}/></div>
+      <div><strong>ربات NEXOR پاسخ داد</strong><p>سلام! من مدیر بازی جهانی این گروه هستم. کشورت را بساز، با انتخاب‌های هوشمندانه امتیاز بگیر و در پایان فصل قهرمان شو.</p></div>
+      <span className="warbot-reply-live">LIVE</span>
+    </div>
 
     {loading ? <div className="warbot-empty">در حال دریافت وضعیت ربات…</div> : !game ? <>
       <div className="warbot-intro">
