@@ -300,17 +300,27 @@ export default function App() {
 
       const items = conversations.map((conversation: any) => {
         const peerId = conversation.participant_a === userId ? conversation.participant_b : conversation.participant_a;
-        const previous = dms.find((item: any) => item.id === conversation.id);
-        const lastMessage = lastMessageMap[conversation.id] || previous?.last_message || null;
         return {
           ...conversation,
           peerId,
-          peer: peopleMap[peerId] || previous?.peer || { id: peerId, username: 'user' },
-          last_message: lastMessage,
-          unread: recentResult.error ? Number(previous?.unread || 0) : (unreadMap[conversation.id] || 0)
+          peer: peopleMap[peerId] || null,
+          last_message: lastMessageMap[conversation.id] || null,
+          unread: unreadMap[conversation.id] || 0
         };
       });
-      setDms(items);
+      setDms(current => {
+        const previousById: Record<string, any> = {};
+        current.forEach(item => { previousById[item.id] = item; });
+        return items.map(item => {
+          const previous = previousById[item.id];
+          return {
+            ...item,
+            peer: item.peer || previous?.peer || { id: item.peerId, username: 'user' },
+            last_message: item.last_message || previous?.last_message || null,
+            unread: recentResult.error ? Number(previous?.unread || 0) : item.unread
+          };
+        });
+      });
     } catch (error: any) {
       console.warn('NEXOR list refresh failed; existing cached lists were preserved:', error);
     }
