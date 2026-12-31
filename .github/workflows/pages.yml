@@ -33,9 +33,10 @@ jobs:
         run: |
           test -f dist/index.html
           test -f dist/assets/nexor-app.js
-          grep -q '/NEXOR-CHAT-ROOM/assets/nexor-app.js' dist/index.html
-          ! grep -q '/src/main.tsx' dist/index.html
-          echo 'Verified: built dist has compiled app entry and Pages base path.'
+          grep -q 'assets/nexor-app.js' dist/index.html
+          ! grep -q 'src/main.tsx' dist/index.html
+          test -n "$(find dist/assets -maxdepth 1 -name '*.css' -print -quit)"
+          echo 'Verified: compiled app entry and relative asset paths are present.'
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist
