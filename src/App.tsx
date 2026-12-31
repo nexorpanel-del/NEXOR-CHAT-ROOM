@@ -161,6 +161,8 @@ export default function App() {
   const profileCache = useRef<Record<string, Person>>({});
   const cacheReadyUserRef = useRef<string | null>(null);
   const messageCursorRef = useRef<Record<string, string>>({});
+  const messageSeenIdsRef = useRef<Record<string, Set<string>>>({});
+  const skipMessageCacheWriteKeyRef = useRef<string | null>(null);
   const toastTimer = useRef<number | null>(null);
 
   const setToast = (message: string) => {
@@ -326,6 +328,20 @@ export default function App() {
     });
   }, [session?.user.id, profile, isOwner, dms, groups, channels, announcements]);
 
+  useEffect(() => {
+    const userId = session?.user.id;
+    if (!userId || !target) return;
+    const key = targetCacheKey(userId, target);
+    if (skipMessageCacheWriteKeyRef.current === key) {
+      skipMessageCacheWriteKeyRef.current = null;
+      return;
+    }
+    const stored = messages.slice(-250).map(message => ({ ...message, attachment_url: null }));
+    writeNexorCache(key, stored);
+    const newest = stored[stored.length - 1];
+    if (newest?.created_at) messageCursorRef.current[key] = newest.created_at;
+  }, [session?.user.id, target?.id, target?.kind, messages]);
+
   const loadMessages = useCallback(async (selected: Target, mode: 'initial' | 'delta' = 'initial') => {
     const userId = session?.user.id;
     if (!userId) return;
@@ -343,25 +359,24 @@ export default function App() {
     } else {
       messageQuery = messageQuery.order('created_at', { ascending: false }).limit(250);
     }
-    const peerRequest = selected.kind === 'dm'
+    const peerRequest = selected.kind === 'dm' && mode === 'initial'
       ? db.from('conversation_members').select('user_id,last_read_at')
           .eq('conversation_id', selected.id).neq('user_id', userId).maybeSingle()
       : Promise.resolve({ data: null, error: null });
     const [messageResult, peerResult] = await Promise.all([messageQuery, peerRequest]);
     if (messageResult.error) {
       console.warn('NEXOR message sync failed:', messageResult.error);
-      if (activeTargetRef.current?.id === selected.id && mode === 'initial') {
+      if (activeTargetMatches(activeTargetRef.current, selected) && mode === 'initial') {
         setToast('پیام‌ها از حافظه نمایش داده می‌شوند؛ همگام‌سازی سرور ناموفق بود.');
       }
       return;
     }
 
     const rows = mode === 'initial' ? (messageResult.data || []).slice().reverse() : (messageResult.data || []);
-    const currentRows = mode === 'initial'
-      ? readNexorCache<ChatMessage[]>(key, [])
-      : [];
-    const existing = currentRows;
-    const knownIds = new Set(existing.map((message: ChatMessage) => message.id));
+    const existing = mode === 'initial' ? readNexorCache<ChatMessage[]>(key, []) : [];
+    const knownIds = mode === 'initial'
+      ? new Set(existing.map((message: ChatMessage) => message.id))
+      : (messageSeenIdsRef.current[key] || new Set<string>());
     const newRows = rows.filter((message: any) => !knownIds.has(message.id));
     const senderIds = Array.from(new Set(rows.map((message: any) => message.sender_id).filter(Boolean)))
       .filter((id: string) => !profileCache.current[id]);
@@ -396,6 +411,8 @@ export default function App() {
     )[0];
     if (newest?.created_at) messageCursorRef.current[key] =
       !cursor || new Date(newest.created_at).getTime() > new Date(cursor).getTime() ? newest.created_at : cursor;
+    if (!messageSeenIdsRef.current[key]) messageSeenIdsRef.current[key] = new Set<string>();
+    newRows.forEach((message: any) => messageSeenIdsRef.current[key].add(message.id));
 
     if (selected.kind === 'dm' && rows.length) {
       const newestIncoming = rows.filter((row: any) => row.sender_id !== userId)
@@ -422,16 +439,28 @@ export default function App() {
     const userId = session?.user.id;
     if (!userId || !target) return;
     const key = targetCacheKey(userId, target);
+    activeTargetRef.current = target;
+    skipMessageCacheWriteKeyRef.current = key;
     const cached = readNexorCache<ChatMessage[]>(key, []);
     if (cached.length) {
       setMessages(cached.map(message => ({ ...message, attachment_url: null })));
       messageCursorRef.current[key] = cached[cached.length - 1].created_at;
+      messageSeenIdsRef.current[key] = new Set(cached.map(message => message.id));
+      const paths = Array.from(new Set(cached.map(message => message.attachment_path).filter(Boolean))) as string[];
+      if (paths.length) {
+        db.storage.from('nexor-media').createSignedUrls(paths, 3600).then(({ data, error }: any) => {
+          if (error || !activeTargetMatches(activeTargetRef.current, target)) return;
+          const signed: Record<string, string> = {};
+          (data || []).forEach((item: any) => { if (item.path && item.signedUrl) signed[item.path] = item.signedUrl; });
+          setMessages(items => items.map(message => message.attachment_path && signed[message.attachment_path]
+            ? { ...message, attachment_url: signed[message.attachment_path] } : message));
+        });
+      }
     } else {
       setMessages([]);
       delete messageCursorRef.current[key];
+      messageSeenIdsRef.current[key] = new Set<string>();
     }
-
-    activeTargetRef.current = target;
     if (activeChannel.current) db.removeChannel(activeChannel.current);
 
     const table = target.kind === 'dm' ? 'private_messages'
@@ -440,7 +469,7 @@ export default function App() {
       : target.kind === 'group' ? 'group_id' : 'channel_id';
     let pollBusy = false;
     const syncNewOnly = async () => {
-      if (pollBusy || activeTargetRef.current?.id !== target.id) return;
+      if (pollBusy || !activeTargetMatches(activeTargetRef.current, target)) return;
       pollBusy = true;
       try {
         if (!messageCursorRef.current[key]) await loadMessages(target, 'initial');
@@ -468,7 +497,7 @@ export default function App() {
         const signed = await db.storage.from('nexor-media').createSignedUrl(row.attachment_path, 3600);
         attachmentUrl = signed.data?.signedUrl || null;
       }
-      if (activeTargetRef.current?.id !== target.id) return;
+      if (!activeTargetMatches(activeTargetRef.current, target)) return;
       const nextMessage: ChatMessage = { ...row, profile: author, attachment_url: attachmentUrl, readByPeer: false };
       setMessages((items: ChatMessage[]) => {
         const merged = mergeChatMessages(items, [nextMessage]);
@@ -478,6 +507,8 @@ export default function App() {
       if (!currentCursor || new Date(row.created_at).getTime() > new Date(currentCursor).getTime()) {
         messageCursorRef.current[key] = row.created_at;
       }
+      if (!messageSeenIdsRef.current[key]) messageSeenIdsRef.current[key] = new Set<string>();
+      messageSeenIdsRef.current[key].add(row.id);
       if (target.kind === 'dm') {
         setDms((items: any[]) => items.map(item => item.id === target.id ? {
           ...item, last_message: row, updated_at: row.created_at, unread: 0
@@ -509,8 +540,6 @@ export default function App() {
       if (activeTargetMatches(activeTargetRef.current, target)) activeTargetRef.current = null;
     };
   }, [target?.id, target?.kind, session?.user.id, loadMessages]);
-
-  const unusedEndMarker = null;
 
   const loadSpaceMembers = useCallback(async (selected: Target | null) => {
     if (!selected || selected.kind === 'dm') { setSpaceMembers([]); return; }
@@ -846,7 +875,7 @@ export default function App() {
         sender_id: session.user.id, body, created_at: savedMessage?.created_at || optimisticMessage.created_at,
         profile, attachment_url: attachmentUrl, readByPeer: false
       };
-      if (activeTargetRef.current?.id === selected.id) {
+      if (activeTargetMatches(activeTargetRef.current, selected)) {
         setMessages((items: ChatMessage[]) => {
           const withoutPending = items.filter(item => item.id !== pendingId);
           const existing = withoutPending.findIndex(item => item.id === confirmed.id);
@@ -862,7 +891,7 @@ export default function App() {
         if (input) input.value = '';
       }
     } catch (e: any) {
-      if (activeTargetRef.current?.id === selected.id) {
+      if (activeTargetMatches(activeTargetRef.current, selected)) {
         setMessages((items: ChatMessage[]) => items.filter(item => item.id !== pendingId));
       }
       if (attachmentPath) await db.storage.from('nexor-media').remove([attachmentPath]).catch(() => undefined);
