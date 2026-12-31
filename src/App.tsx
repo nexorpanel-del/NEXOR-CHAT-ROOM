@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Session } from '@supabase/supabase-js';
 import {
   BadgeCheck, Ban, Bell, Check, CheckCheck, ChevronLeft, Copy, Crown, Hash, Image as ImageIcon,
-  Bot, Home, Link2, Lock, LogOut, MessageCircle, MoreVertical, Palette, Plus, Radio, Reply, Search, Send, Settings, Shield, ShieldCheck, Smile, UserRound, Users, X
+  Bot, Home, Link2, Lock, LogOut, MessageCircle, MoreVertical, Palette, Plus, Radio, Reply, Search, Send, Settings, Shield, ShieldCheck, Smile, Trophy, UserRound, Users, X
 } from 'lucide-react';
 import { supabase } from './lib/supabase';
 
@@ -21,6 +21,30 @@ type Target = {
   description?: string;
   avatarPath?: string | null;
   allowComments?: boolean;
+};
+type WarbotPlayer = {
+  user_id: string;
+  username: string;
+  display_name: string;
+  faction: string;
+  resources: number;
+  influence: number;
+  research: number;
+  stability: number;
+  score: number;
+  acted_this_round: boolean;
+};
+type WarbotSnapshot = {
+  game: {
+    id: string;
+    status: 'lobby' | 'active' | 'finished';
+    created_by: string;
+    round_number: number;
+    max_rounds: number;
+    winner_user_id: string | null;
+  } | null;
+  players: WarbotPlayer[];
+  events: Array<{ id: string; event_type: string; message: string; created_at: string }>;
 };
 type Person = {
   id: string;
@@ -221,6 +245,116 @@ function MediaAttachment({ url, type }: { url?: string | null; type?: string | n
   return <a className="mt-2 inline-flex items-center gap-2 text-sm text-sky-300 underline" href={url} target="_blank" rel="noreferrer">مشاهده فایل پیوست</a>;
 }
 
+function WarbotPanel({
+  snapshot, loading, busy, userId, canLaunch, onAction
+}: {
+  snapshot: WarbotSnapshot | null;
+  loading: boolean;
+  busy: string | null;
+  userId: string;
+  canLaunch: boolean;
+  onAction: (action: string) => void;
+}) {
+  const game = snapshot?.game || null;
+  const players = snapshot?.players || [];
+  const events = snapshot?.events || [];
+  const me = players.find(player => player.user_id === userId);
+  const winner = game?.winner_user_id ? players.find(player => player.user_id === game.winner_user_id) : null;
+  const actedCount = players.filter(player => player.acted_this_round).length;
+  const pendingCount = Math.max(0, players.length - actedCount);
+  const actionButtons = [
+    { id: 'economy', icon: '🏙️', title: 'توسعه اقتصاد', detail: '۳ منبع و ۲ امتیاز' },
+    { id: 'diplomacy', icon: '🤝', title: 'دیپلماسی', detail: '۲ نفوذ · هزینه ۱ منبع' },
+    { id: 'research', icon: '🔬', title: 'دانش و فناوری', detail: '۳ امتیاز · هزینه ۱ منبع' },
+    { id: 'stability', icon: '🛡️', title: 'ثبات و زیرساخت', detail: '۳ ثبات · هزینه ۱ منبع' }
+  ];
+  return <section className="warbot-card mb-4" dir="rtl">
+    <div className="warbot-head">
+      <div className="flex min-w-0 items-center gap-3">
+        <div className="warbot-logo"><Bot size={22}/></div>
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <strong>NEXOR WARBOT</strong>
+            <span className="warbot-chip">بازی گروهی</span>
+          </div>
+          <p>بازی استراتژی خیالی · مخصوص همین گروه</p>
+        </div>
+      </div>
+      {game && <span className={'warbot-status ' + (game.status === 'active' ? 'is-live' : game.status === 'finished' ? 'is-done' : '')}>
+        {game.status === 'lobby' ? 'اتاق انتظار' : game.status === 'active' ? 'در حال بازی' : 'پایان بازی'}
+      </span>}
+    </div>
+
+    {loading ? <div className="warbot-empty">در حال دریافت وضعیت ربات…</div> : !game ? <>
+      <div className="warbot-intro">
+        <div className="warbot-globe">🌐</div>
+        <div><strong>اتحادها را بساز؛ امتیاز جمع کن!</strong><p>هر عضو یک اتحاد خیالی انتخاب می‌کند و با اقتصاد، دیپلماسی، دانش و ثبات در ۸ دور امتیاز می‌گیرد.</p></div>
+      </div>
+      <button className="warbot-primary" onClick={() => onAction('start')} disabled={!!busy}>
+        {busy === 'start' ? 'در حال ساخت اتاق…' : '🚀 ساخت اتاق بازی'}
+      </button>
+      <p className="warbot-footnote">با ساخت اتاق، خودت اولین بازیکن می‌شوی. برای شروع به حداقل دو نفر نیاز است.</p>
+    </> : <>
+      <div className="warbot-round-row">
+        <div><span>بازیکن‌ها</span><b>{players.length} / ۱۸</b></div>
+        {game.status === 'active' && <div><span>دور</span><b>{game.round_number} / {game.max_rounds}</b></div>}
+        {game.status === 'active' && <div><span>اقدام‌های باقی‌مانده</span><b>{pendingCount}</b></div>}
+        {game.status === 'lobby' && <div><span>وضعیت</span><b>آمادهٔ پیوستن</b></div>}
+      </div>
+
+      {game.status === 'lobby' && <div className="warbot-lobby">
+        <p>بازیکن‌ها به اتاق بپیوندند؛ بعد از حضور دو نفر، سازنده یا مدیر گروه می‌تواند بازی را آغاز کند.</p>
+        {!me
+          ? <button className="warbot-primary" onClick={() => onAction('join')} disabled={!!busy}>{busy === 'join' ? 'در حال پیوستن…' : '🤝 پیوستن به بازی'}</button>
+          : <div className="warbot-you">✅ تو در بازی هستی · {me.faction}</div>}
+        {canLaunch && <button className="warbot-secondary" onClick={() => onAction('launch')} disabled={!!busy || players.length < 2}>
+          {busy === 'launch' ? 'در حال شروع…' : '🌍 شروع بازی'}
+        </button>}
+      </div>}
+
+      {game.status === 'active' && <>
+        {me ? <div className="warbot-my-stats">
+          <div className="warbot-you">اتحاد تو: <b>{me.faction}</b> {me.acted_this_round ? '· اقدام این دور ثبت شده' : '· نوبت توست'}</div>
+          <div className="warbot-stat-grid">
+            <div><span>منابع</span><b>⚡ {me.resources}</b></div>
+            <div><span>نفوذ</span><b>🌐 {me.influence}</b></div>
+            <div><span>پژوهش</span><b>🔬 {me.research}</b></div>
+            <div><span>ثبات</span><b>🛡️ {me.stability}</b></div>
+            <div><span>امتیاز</span><b>⭐ {me.score}</b></div>
+          </div>
+          {!me.acted_this_round ? <div className="warbot-action-grid">
+            {actionButtons.map(item => <button key={item.id} className="warbot-action-button" onClick={() => onAction(item.id)} disabled={!!busy}>
+              <span className="warbot-action-icon">{item.icon}</span>
+              <span className="warbot-action-copy"><b>{item.title}</b><small>{item.detail}</small></span>
+              {busy === item.id && <span className="warbot-spinner"/>}
+            </button>)}
+          </div> : <div className="warbot-wait">نوبتت ثبت شد؛ تا اقدام بقیه بازیکن‌ها منتظر بمان.</div>}
+        </div> : <div className="warbot-wait">این بازی شروع شده و ثبت‌نام بازیکن تازه بسته است.</div>}
+      </>}
+
+      {game.status === 'finished' && <div className="warbot-winner">
+        <Trophy size={28}/>
+        <div><strong>بازی به پایان رسید</strong><p>برنده: {winner?.display_name || winner?.username || 'بازیکن برتر'} · {winner?.score || 0} امتیاز</p></div>
+        <button className="warbot-primary" onClick={() => onAction('start')} disabled={!!busy}>{busy === 'start' ? 'در حال ساخت…' : '🔄 بازی جدید'}</button>
+      </div>}
+
+      {players.length > 0 && <div className="warbot-leaderboard">
+        <div className="warbot-section-title"><span>🏆 جدول اتحادها</span><small>رتبه‌بندی زنده</small></div>
+        {players.map((player, index) => <div className="warbot-player-row" key={player.user_id}>
+          <span className="warbot-rank">{index + 1}</span>
+          <div className="min-w-0 flex-1"><b>{player.display_name || '@' + player.username}</b><small>{player.faction}</small></div>
+          <span className="warbot-score">{player.score} امتیاز</span>
+          {game.status === 'active' && <span className={'warbot-turn ' + (player.acted_this_round ? 'done' : '')}>{player.acted_this_round ? '✓' : '…'}</span>}
+        </div>)}
+      </div>}
+      {events.length > 0 && <div className="warbot-events">
+        <div className="warbot-section-title"><span>📣 گزارش ربات</span><small>آخرین رویدادها</small></div>
+        {events.slice(-4).map(event => <div className="warbot-event" key={event.id}>{event.message}</div>)}
+      </div>}
+    </>}
+  </section>;
+}
+
 export default function App() {
   const [session, setSession] = useState<Session | null>(null);
   const [booting, setBooting] = useState(true);
@@ -271,6 +405,9 @@ export default function App() {
   const [adminChannels, setAdminChannels] = useState<any[]>([]);
   const [spaceMembers, setSpaceMembers] = useState<any[]>([]);
   const [showMembers, setShowMembers] = useState(false);
+  const [warbotData, setWarbotData] = useState<WarbotSnapshot | null>(null);
+  const [warbotLoading, setWarbotLoading] = useState(false);
+  const [warbotBusy, setWarbotBusy] = useState<string | null>(null);
   const [spaceEditorOpen, setSpaceEditorOpen] = useState(false);
   const [spaceEditorName, setSpaceEditorName] = useState('');
   const [spaceEditorSlug, setSpaceEditorSlug] = useState('');
@@ -742,6 +879,54 @@ export default function App() {
       if (activeTargetMatches(activeTargetRef.current, target)) activeTargetRef.current = null;
     };
   }, [target?.id, target?.kind, session?.user.id, loadMessages]);
+
+  useEffect(() => {
+    if (!session || !target || target.kind !== 'group' || !target.joined) {
+      setWarbotData(null);
+      setWarbotLoading(false);
+      return;
+    }
+    let active = true;
+    const refreshWarbot = async () => {
+      const { data, error } = await db.rpc('group_warbot_status', { p_group_id: target.id });
+      if (!active) return;
+      if (error) {
+        console.warn('NEXOR WARBOT status unavailable:', error.message);
+        setWarbotData(null);
+        setWarbotLoading(false);
+        return;
+      }
+      setWarbotData(data as WarbotSnapshot);
+      setWarbotLoading(false);
+    };
+    setWarbotLoading(true);
+    refreshWarbot();
+    const gameChannel = db.channel('nexor-warbot-' + target.id)
+      .on('postgres_changes', {
+        event: '*', schema: 'public', table: 'group_warbot_games', filter: 'group_id=eq.' + target.id
+      }, () => { refreshWarbot(); })
+      .subscribe();
+    return () => {
+      active = false;
+      db.removeChannel(gameChannel);
+    };
+  }, [target?.id, target?.kind, target?.joined, session?.user.id]);
+
+  const actWarbot = async (action: string) => {
+    if (!target || target.kind !== 'group' || !session || warbotBusy) return;
+    setWarbotBusy(action);
+    try {
+      const { data, error } = await db.rpc('group_warbot_action', {
+        p_group_id: target.id, p_action: action
+      });
+      if (error) throw error;
+      setWarbotData(data as WarbotSnapshot);
+    } catch (error: any) {
+      setToast('ربات NEXOR: ' + (error?.message || 'انجام عملیات ناموفق بود.'));
+    } finally {
+      setWarbotBusy(null);
+    }
+  };
 
   useEffect(() => {
     if (!target || !session || !messages.length) {
@@ -1855,6 +2040,14 @@ export default function App() {
             </div>)}
           </div>
         </div>}
+        {target.kind === 'group' && target.joined && <WarbotPanel
+          snapshot={warbotData}
+          loading={warbotLoading}
+          busy={warbotBusy}
+          userId={session.user.id}
+          canLaunch={!!warbotData?.game && (warbotData.game.created_by === session.user.id || ['owner','admin'].includes(target.role || ''))}
+          onAction={actWarbot}
+        />}
         <div className="scrollbar flex-1 space-y-4 overflow-y-auto px-4 py-5 sm:px-7">
           {targetMessages.length===0 && <div className="grid h-full min-h-48 place-items-center text-center"><div><div className="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-violet-500/10 text-violet-200"><MessageCircle size={25}/></div><div className="mt-3 text-sm font-bold">هنوز پیامی وجود ندارد</div><div className="mt-1 text-xs muted">اولین پیام این گفتگو را ارسال کن.</div></div></div>}
           {targetMessages.map(message => {
