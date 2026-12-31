@@ -64,8 +64,15 @@ const db: any = supabase;
 const activeVip = (value?: string | null) => !!value && new Date(value).getTime() > Date.now();
 const activePremium = (value?: string | null) => !!value && new Date(value).getTime() > Date.now();
 const PREMIUM_STICKERS = ['🎯','🔥','⚡','🏆','🦅','🛡️','💥','👑','🚀','💎','😈','☠️'];
-const HEADSHOT_STICKERS = ['🎯💥','🎯⚡','🎯🔥','🎯👑','🎯💎','🎯🏆','🎮🎯','🥶🎯','😈🎯','🦅🎯','☠️🎯','💫🎯'];
-const isPremiumSticker = (value?: string | null) => PREMIUM_STICKERS.includes(value || '') || HEADSHOT_STICKERS.includes(value || '');
+const HEADSHOT_STICKERS = [{"id":"nexorhs:01","name":"HEADSHOT"},{"id":"nexorhs:02","name":"BOOYAH"},{"id":"nexorhs:03","name":"ONE TAP"},{"id":"nexorhs:04","name":"MVP"},{"id":"nexorhs:05","name":"NO MERCY"},{"id":"nexorhs:06","name":"CLUTCH"},{"id":"nexorhs:07","name":"GG"},{"id":"nexorhs:08","name":"RUSH"},{"id":"nexorhs:09","name":"LEGEND"},{"id":"nexorhs:10","name":"AIM LOCK"},{"id":"nexorhs:11","name":"WINNER"},{"id":"nexorhs:12","name":"NEXOR"},{"id":"nexorhs:13","name":"ELITE"},{"id":"nexorhs:14","name":"TOXIC"},{"id":"nexorhs:15","name":"ACE"},{"id":"nexorhs:16","name":"BEAST"},{"id":"nexorhs:17","name":"VICTORY"},{"id":"nexorhs:18","name":"HYPE"},{"id":"nexorhs:19","name":"KING"},{"id":"nexorhs:20","name":"TOP 1"}] as const;
+const isHeadshotSticker = (value?: string | null) => !!value && HEADSHOT_STICKERS.some(sticker => sticker.id === value);
+const isPremiumSticker = (value?: string | null) => PREMIUM_STICKERS.includes(value || '') || isHeadshotSticker(value);
+function HeadshotSticker({ id, size = 92 }: { id: string; size?: number }) {
+  const sticker = HEADSHOT_STICKERS.find(item => item.id === id);
+  if (!sticker) return null;
+  const asset = import.meta.env.BASE_URL + 'assets/nexor-headshot-pack.svg#sticker-' + id.slice(-2);
+  return <svg width={size} height={size} viewBox="0 0 128 128" role="img" aria-label={sticker.name} className="drop-shadow-[0_5px_12px_rgba(168,85,247,.28)]"><use href={asset} /></svg>;
+}
 const initials = (name?: string) => (name || 'N').trim().slice(0, 1).toUpperCase();
 const timeLabel = (value?: string) => value ? new Date(value).toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit' }) : '';
 const shortDate = (value?: string) => value ? new Date(value).toLocaleDateString('fa-IR') : '';
@@ -1670,7 +1677,7 @@ export default function App() {
                   <div className="font-bold text-violet-300">پاسخ به پیام</div>
                   <div className="mt-1 line-clamp-2">{repliedMessage?.body || 'پیام اصلی'}</div>
                 </div>}
-                {message.body && (isPremiumSticker(message.body) ? <div className="mt-2 text-5xl leading-tight" aria-label="استیکر NEXOR">{message.body}</div> : <p className="mt-2 whitespace-pre-wrap text-xs leading-7 text-slate-100">{message.body}</p>)}
+                {message.body && (isHeadshotSticker(message.body) ? <div className="mt-2"><HeadshotSticker id={message.body} size={104}/></div> : isPremiumSticker(message.body) ? <div className="mt-2 text-5xl leading-tight" aria-label="استیکر NEXOR">{message.body}</div> : <p className="mt-2 whitespace-pre-wrap text-xs leading-7 text-slate-100">{message.body}</p>)}
                 {message.attachment_path && <MediaAttachment url={message.attachment_url} type={message.attachment_type}/>}
                 <div className="mt-2 flex items-center gap-3 text-[9px] text-slate-500">
                   {message.edited_at && <span>ویرایش‌شده</span>}
@@ -1723,7 +1730,7 @@ export default function App() {
               <button type="button" onClick={()=>setStickerPack('nexor')} className={'rounded-xl border px-3 py-2 text-[11px] '+(stickerPack==='nexor'?'border-amber-200/40 bg-amber-200/15 text-amber-100':'border-white/10 bg-black/20 muted')}>✦ استیکرهای NEXOR</button>
               <button type="button" onClick={()=>setStickerPack('headshot')} className={'rounded-xl border px-3 py-2 text-[11px] '+(stickerPack==='headshot'?'border-rose-300/40 bg-rose-500/15 text-rose-100':'border-white/10 bg-black/20 muted')}>🎯 بسته هدشات</button>
             </div>
-            <div className="grid grid-cols-4 gap-2 sm:grid-cols-6">{(stickerPack==='headshot'?HEADSHOT_STICKERS:PREMIUM_STICKERS).map(sticker=><button key={sticker} type="button" className="grid h-14 place-items-center rounded-xl border border-amber-200/15 bg-black/20 text-2xl hover:bg-amber-200/10" onClick={()=>{setCompose(sticker);setShowStickerPicker(false);}}>{sticker}</button>)}</div>
+            <div className="grid grid-cols-4 gap-2 sm:grid-cols-6">{stickerPack==='headshot'?HEADSHOT_STICKERS.map(sticker=><button key={sticker.id} type="button" title={sticker.name} className="grid min-h-[82px] place-items-center rounded-xl border border-rose-300/15 bg-black/20 p-1 hover:bg-rose-300/10" onClick={()=>{setCompose(sticker.id);setShowStickerPicker(false);}}><HeadshotSticker id={sticker.id} size={68}/><span className="text-[8px] font-bold tracking-wide text-rose-100">{sticker.name}</span></button>):PREMIUM_STICKERS.map(sticker=><button key={sticker} type="button" className="grid h-14 place-items-center rounded-xl border border-amber-200/15 bg-black/20 text-2xl hover:bg-amber-200/10" onClick={()=>{setCompose(sticker);setShowStickerPicker(false);}}>{sticker}</button>)}</div>
             <p className="mt-2 text-[9px] muted">این دو بسته فقط برای اعضای پرمیوم فعال‌اند؛ استیکر را انتخاب کن و سپس ارسال را بزن.</p>
           </div>}
           <div className="flex items-end gap-2 rounded-2xl border border-violet-300/15 bg-[#151528] p-2">
