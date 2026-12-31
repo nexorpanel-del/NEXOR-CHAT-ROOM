@@ -279,10 +279,10 @@ function WarbotPanel({
         <div className="warbot-logo"><Bot size={22}/></div>
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <strong>NEXOR WORLD ARENA</strong>
-            <span className="warbot-chip">بازی گروهی</span>
+            <strong>NEXOR WORLD WAR</strong>
+            <span className="warbot-chip">فصل جنگ جهانی</span>
           </div>
-          <p>فصل جهانی · رقابت ۸ دوری · تا ۱۸ اتحاد</p>
+          <p>تاریخ جایگزین · بازی خیالی ۸ دوری · تا ۱۸ کشور</p>
         </div>
       </div>
       {game && <span className={'warbot-status ' + (game.status === 'active' ? 'is-live' : game.status === 'finished' ? 'is-done' : '')}>
@@ -293,7 +293,7 @@ function WarbotPanel({
     {loading ? <div className="warbot-empty">در حال دریافت وضعیت ربات…</div> : !game ? <>
       <div className="warbot-intro">
         <div className="warbot-globe">🌐</div>
-        <div><strong>تاریخ را از نو بازی کن! 🌍</strong><p>یک کشور خیالی بساز، اتحاد تشکیل بده و با تصمیم‌های اقتصادی، فرهنگی و دیپلماتیک مسیر فصل جهانی را تغییر بده.</p></div>
+        <div><strong>فرماندهی کشور خیالی خودت را بر عهده بگیر! 🌍</strong><p>یک کشور خیالی بساز، اتحاد تشکیل بده و با تصمیم‌های اقتصادی، فرهنگی و دیپلماتیک مسیر فصل جهانی را تغییر بده.</p></div>
       </div>
       <button className="warbot-primary" onClick={() => onAction('start')} disabled={!!busy}>
         {busy === 'start' ? 'در حال ساخت اتاق…' : '🚀 ساخت اتاق بازی'}
