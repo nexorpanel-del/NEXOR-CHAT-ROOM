@@ -627,6 +627,75 @@ export default function App() {
     };
   }, [session?.user.id]);
 
+  useEffect(() => {
+    const userId = session?.user.id;
+    if (!userId) return;
+    let refreshTimer: number | null = null;
+    const scheduleListRefresh = () => {
+      if (refreshTimer !== null) window.clearTimeout(refreshTimer);
+      refreshTimer = window.setTimeout(() => {
+        refreshTimer = null;
+        refreshLists(userId);
+      }, 250);
+    };
+    const inboxChannel = db.channel('nexor-inbox-live-' + userId)
+      .on('postgres_changes', {
+        event: 'INSERT', schema: 'public', table: 'private_messages'
+      }, (payload: any) => {
+        const row = payload.new;
+        if (!row?.conversation_id) return;
+        setDms((items: any[]) => {
+          const active = activeTargetMatches(activeTargetRef.current, {
+            id: row.conversation_id, kind: 'dm', title: ''
+          });
+          const next = items.map(item => {
+            if (item.id !== row.conversation_id) return item;
+            const isIncoming = row.sender_id !== userId;
+            return {
+              ...item,
+              last_message: row,
+              updated_at: row.created_at || item.updated_at,
+              unread: active ? 0 : item.unread + (isIncoming ? 1 : 0)
+            };
+          });
+          return next.sort((a, b) =>
+            new Date(b.last_message?.created_at || b.updated_at || 0).getTime() -
+            new Date(a.last_message?.created_at || a.updated_at || 0).getTime()
+          );
+        });
+      })
+      .on('postgres_changes', {
+        event: 'INSERT', schema: 'public', table: 'group_messages'
+      }, (payload: any) => {
+        const row = payload.new;
+        if (!row?.group_id) return;
+        setGroups(items => items.map(group => group.id === row.group_id
+          ? { ...group, last_message: row, last_activity_at: row.created_at } : group));
+      })
+      .on('postgres_changes', {
+        event: 'INSERT', schema: 'public', table: 'channel_messages'
+      }, (payload: any) => {
+        const row = payload.new;
+        if (!row?.channel_id) return;
+        setChannels(items => items.map(channel => channel.id === row.channel_id
+          ? { ...channel, last_message: row, last_activity_at: row.created_at } : channel));
+      })
+      .on('postgres_changes', {
+        event: '*', schema: 'public', table: 'conversation_members', filter: 'user_id=eq.' + userId
+      }, scheduleListRefresh)
+      .on('postgres_changes', {
+        event: '*', schema: 'public', table: 'group_members', filter: 'user_id=eq.' + userId
+      }, scheduleListRefresh)
+      .on('postgres_changes', {
+        event: '*', schema: 'public', table: 'channel_members', filter: 'user_id=eq.' + userId
+      }, scheduleListRefresh)
+      .subscribe();
+    return () => {
+      if (refreshTimer !== null) window.clearTimeout(refreshTimer);
+      db.removeChannel(inboxChannel);
+    };
+  }, [session?.user.id, refreshLists]);
+
   // Conversation synchronization is handled by the cached delta-sync effect above.
 
 
