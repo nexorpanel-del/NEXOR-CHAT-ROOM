@@ -756,3 +756,18 @@ button:disabled{cursor:not-allowed;opacity:.48}
   .warbot-launch-button{width:40px;padding:0}
   .warbot-launch-button span{display:none}
 }
+
+
+.warbot-reply{
+  display:flex;align-items:center;gap:9px;margin:12px 0 2px;padding:10px 11px;
+  border:1px solid var(--nx-line,rgba(164,133,255,.28));border-radius:14px;
+  background:linear-gradient(120deg,rgba(109,83,173,.14),rgba(53,91,131,.12));
+}
+.warbot-reply-avatar{
+  width:32px;height:32px;flex:0 0 32px;display:grid;place-items:center;
+  border:1px solid var(--nx-line);border-radius:11px;background:var(--nx-soft);color:var(--nx-accent);
+}
+.warbot-reply>div:nth-child(2){min-width:0;flex:1}
+.warbot-reply strong{display:block;font-size:9px;color:var(--nx-text)}
+.warbot-reply p{margin-top:4px;font-size:9px;line-height:1.7;color:var(--nx-muted)}
+.warbot-reply-live{flex:0 0 auto;padding:3px 6px;border:1px solid rgba(76,220,157,.25);border-radius:7px;color:#83eac0;background:rgba(76,220,157,.08);font-size:7px;font-weight:900;letter-spacing:.08em}
