@@ -61,6 +61,19 @@ The existing Actions workflow builds the Vite app using:
 
 The workflow publishes the Vite dist directory. Push to main and check Actions → Deploy NEXOR Chat Room to GitHub Pages. The first page load uses the repository base path /NEXOR-CHAT-ROOM/.
 
+## Android APK download
+
+The site includes a "دانلود APK" link to the latest Android package hosted in GitHub Releases.
+
+- Capacitor config: `capacitor.config.ts`
+- APK build workflow: `.github/workflows/build-apk.yml`
+- Release asset URL: https://github.com/nexorpanel-del/NEXOR-CHAT-ROOM/releases/latest/download/NEXOR-CHAT.apk
+- To trigger a build manually: GitHub → Actions → Build NEXOR CHAT APK → Run workflow.
+- A push to main affecting app files also triggers a new APK build and updates the `apk-latest` release asset.
+- GitHub Actions builds a debug-signed APK for easy sideloading. It is not a Play Store production-signed bundle.
+
+The APK wraps the same React client and uses the existing Supabase project. It does not include Supabase service secrets or create a separate backend.
+
 ## Android
 
 Read docs/ANDROID_INTEGRATION.md. The API class uses Java 7 syntax and Android Keystore AES-GCM session persistence on Android 6+. For live updates, add OkHttp 3.14.9 and wire the Realtime callbacks to your Sketchware adapter/UI.
