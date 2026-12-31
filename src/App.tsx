@@ -723,7 +723,12 @@ export default function App() {
       .on('postgres_changes', {
         event: '*', schema: 'public', table: 'channel_members', filter: 'user_id=eq.' + userId
       }, scheduleListRefresh)
-      .subscribe();
+      .subscribe((status: string) => {
+        if (status === 'SUBSCRIBED') scheduleListRefresh();
+        else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+          console.warn('NEXOR inbox realtime reconnecting; cached lists stay visible.');
+        }
+      });
     return () => {
       if (refreshTimer !== null) window.clearTimeout(refreshTimer);
       db.removeChannel(inboxChannel);
