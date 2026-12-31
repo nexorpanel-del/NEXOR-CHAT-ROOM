@@ -16,7 +16,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       VITE_SUPABASE_URL: https://xupptsvdkrwzggptsqlv.supabase.co
-      VITE_SUPABASE_ANON_KEY: sb_publishable_DpjffyB-OVh7KmqCArAJiA_4mjMq3lS
+      VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_DpjffyB-OVh7KmqCArAJiA_4mjMq3lS
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v7
@@ -33,7 +33,7 @@ jobs:
           test -f dist/index.html
           test -f dist/assets/nexor-app.js
           grep -q '/NEXOR-CHAT-ROOM/assets/nexor-app.js' dist/index.html
-          ! grep -q './src/main.jsx' dist/index.html
+          ! grep -q '/src/main.tsx' dist/index.html
           echo 'Verified: built dist has compiled app entry and Pages base path.'
       - uses: actions/upload-pages-artifact@v3
         with:
