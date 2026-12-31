@@ -1423,6 +1423,16 @@ export default function App() {
       ? groups.find((row: any) => row.id === target.id)
       : channels.find((row: any) => row.id === target.id);
     if (!item) { setToast('اطلاعات فضا پیدا نشد؛ فهرست را تازه‌سازی کن.'); return; }
+    setTarget({
+      ...target,
+      title: item.name || target.title,
+      slug: item.slug || '',
+      description: item.description || '',
+      avatarPath: item.avatar_path || null,
+      externalLink: item.external_link || null,
+      isPublic: !!item.is_public,
+      allowComments: item.allow_comments
+    });
     setSpaceEditorName(item.name || target.title || '');
     setSpaceEditorSlug(item.slug || '');
     setSpaceEditorDescription(item.description || '');
