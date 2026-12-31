@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Session } from '@supabase/supabase-js';
 import {
   BadgeCheck, Ban, Bell, Check, CheckCheck, ChevronLeft, Copy, Crown, Hash, Image as ImageIcon,
-  LogOut, MessageCircle, MoreVertical, Plus, Radio, Search, Send, Settings, Shield, ShieldCheck, UserRound, Users, X
+  Home, LogOut, MessageCircle, MoreVertical, Plus, Radio, Search, Send, Settings, Shield, ShieldCheck, UserRound, Users, X
 } from 'lucide-react';
 import { supabase } from './lib/supabase';
 
@@ -1416,6 +1416,7 @@ export default function App() {
         <div className="flex items-center gap-3">
           <div className="hidden items-center gap-2 rounded-full border border-emerald-400/20 bg-emerald-400/5 px-3 py-2 text-[10px] text-emerald-200 sm:flex"><span className="online-dot"/>{onlineCount} آنلاین</div>
           {isVip && <span className="badge-vip hidden sm:inline-flex"><Crown size={12}/> عضویت VIP</span>}
+          {target && <button className="btn-soft inline-flex items-center gap-2 text-[10px] sm:text-xs" onClick={() => mobileNavigate('inbox')} title="بازگشت به صفحه اصلی"><Home size={15}/> صفحه اصلی</button>}
           <a className="btn-soft inline-flex items-center gap-2 text-[10px] sm:text-xs" href="https://github.com/nexorpanel-del/NEXOR-CHAT-ROOM/releases/latest/download/NEXOR-CHAT.apk" target="_blank" rel="noreferrer" title="دانلود نسخه اندروید NEXOR CHAT">⬇ دانلود APK</a>
           {target && (target.kind === 'group' || target.kind === 'channel') && target.joined && (target.isPublic || target.role === 'owner' || target.role === 'admin') && <button className="btn-soft hidden items-center gap-2 sm:flex" onClick={target.isPublic ? copySpacePublicLink : copyInvite}><Copy size={14}/> {target.isPublic ? 'لینک اختصاصی NEXOR' : 'لینک دعوت'}</button>}
         </div>
