@@ -243,7 +243,9 @@ export default function App() {
     })));
     const readTable = selected.kind === 'dm' ? 'conversation_members' : selected.kind === 'group' ? 'group_members' : 'channel_members';
     const readColumn = selected.kind === 'dm' ? 'conversation_id' : selected.kind === 'group' ? 'group_id' : 'channel_id';
-    db.from(readTable).update({ last_read_at: new Date().toISOString() }).eq(readColumn, selected.id).eq('user_id', userId);
+    db.from(readTable).update({ last_read_at: new Date().toISOString() })
+      .eq(readColumn, selected.id).eq('user_id', userId)
+      .then(({ error }: any) => { if (error) console.warn('NEXOR read receipt update failed:', error.message); });
     if (selected.kind === 'dm') setDms((items: any[]) => items.map(item => item.id === selected.id ? { ...item, unread: 0 } : item));
   }, [session?.user.id]);
 
@@ -515,10 +517,13 @@ export default function App() {
   const signInLegacy = async () => {
     if (!legacyEmail.trim() || !legacyPassword) { setToast('ایمیل و رمز حساب قبلی را وارد کن.'); return; }
     setAuthBusy(true);
-    const { error } = await db.auth.signInWithPassword({ email: legacyEmail.trim(), password: legacyPassword });
-    setAuthBusy(false);
-    if (error) setToast('ورود حساب قبلی ناموفق بود: ' + error.message);
-    else setToast('حساب قبلی وارد شد؛ پروفایل و دسترسی مالک حفظ می‌شود.');
+    try {
+      const { error } = await db.auth.signInWithPassword({ email: legacyEmail.trim(), password: legacyPassword });
+      if (error) setToast('ورود حساب قبلی ناموفق بود: ' + error.message);
+      else setToast('حساب قبلی وارد شد؛ پروفایل و دسترسی مالک حفظ می‌شود.');
+    } catch (error: any) {
+      setToast('ارتباط با سرویس ورود برقرار نشد: ' + (error?.message || 'خطای نامشخص'));
+    } finally { setAuthBusy(false); }
   };
 
   const openDm = async (person: Person) => {
@@ -637,21 +642,25 @@ export default function App() {
         sender_id: session.user.id, body, created_at: savedMessage?.created_at || optimisticMessage.created_at,
         profile, attachment_url: attachmentUrl, readByPeer: false
       };
-      setMessages((items: ChatMessage[]) => {
-        const withoutPending = items.filter(item => item.id !== pendingId);
-        const existing = withoutPending.findIndex(item => item.id === confirmed.id);
-        if (existing >= 0) {
-          const updated = withoutPending.slice();
-          updated[existing] = { ...updated[existing], ...confirmed, profile };
-          return updated;
-        }
-        return [...withoutPending, confirmed].sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime()).slice(-250);
-      });
-      setCompose(''); setFile(null);
-      const input = document.getElementById('attachment-input') as HTMLInputElement | null;
-      if (input) input.value = '';
+      if (activeTargetRef.current?.id === selected.id) {
+        setMessages((items: ChatMessage[]) => {
+          const withoutPending = items.filter(item => item.id !== pendingId);
+          const existing = withoutPending.findIndex(item => item.id === confirmed.id);
+          if (existing >= 0) {
+            const updated = withoutPending.slice();
+            updated[existing] = { ...updated[existing], ...confirmed, profile };
+            return updated;
+          }
+          return [...withoutPending, confirmed].sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime()).slice(-250);
+        });
+        setCompose(''); setFile(null);
+        const input = document.getElementById('attachment-input') as HTMLInputElement | null;
+        if (input) input.value = '';
+      }
     } catch (e: any) {
-      setMessages((items: ChatMessage[]) => items.filter(item => item.id !== pendingId));
+      if (activeTargetRef.current?.id === selected.id) {
+        setMessages((items: ChatMessage[]) => items.filter(item => item.id !== pendingId));
+      }
       if (attachmentPath) await db.storage.from('nexor-media').remove([attachmentPath]).catch(() => undefined);
       setToast('ارسال پیام انجام نشد: ' + (e?.message || 'خطای نامشخص'));
     } finally { setSending(false); }
