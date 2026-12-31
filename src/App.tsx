@@ -1264,7 +1264,7 @@ export default function App() {
     { id: 'channels', title: 'کانال‌ها', icon: <Radio size={19} /> },
     { id: 'profile', title: 'پروفایل', icon: <Settings size={19} /> }
   ];
-  const inboxEntries = useMemo<InboxEntry[]>(() => {
+  const inboxEntries: InboxEntry[] = (() => {
     const entries: InboxEntry[] = [];
     dms.forEach((dm: any) => entries.push({
       key: 'dm-' + dm.id, kind: 'dm', title: dm.peer?.display_name || '@' + (dm.peer?.username || 'کاربر'),
@@ -1286,7 +1286,7 @@ export default function App() {
     }));
     return entries.filter(item => inboxFilter === 'all' || item.kind === inboxFilter)
       .sort((a, b) => new Date(b.timestamp || 0).getTime() - new Date(a.timestamp || 0).getTime());
-  }, [dms, groups, channels, inboxFilter]);
+  })();
   const filteredInboxEntries = inboxEntries.filter(item => {
     const q = searchText.trim().toLowerCase();
     return !q || (item.title + ' ' + item.preview).toLowerCase().includes(q);
