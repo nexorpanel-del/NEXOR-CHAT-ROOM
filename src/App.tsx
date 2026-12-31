@@ -338,6 +338,9 @@ export default function App() {
       }
       setIsOwner(!!cached.isOwner);
       setDms(Array.isArray(cached.dms) ? cached.dms : []);
+      (cached.dms || []).forEach((dm: any) => {
+        if (dm.peer?.id) profileCache.current[dm.peer.id] = dm.peer as Person;
+      });
       setGroups(Array.isArray(cached.groups) ? cached.groups : []);
       setChannels(Array.isArray(cached.channels) ? cached.channels : []);
       setAnnouncements(Array.isArray(cached.announcements) ? cached.announcements : []);
@@ -495,6 +498,9 @@ export default function App() {
     messagesTargetKeyRef.current = key;
     const cached = readNexorCache<ChatMessage[]>(key, []);
     if (cached.length) {
+      cached.forEach(message => {
+        if (message.profile?.id) profileCache.current[message.profile.id] = message.profile;
+      });
       setMessages(cached.map(message => ({ ...message, attachment_url: null })));
       messageCursorRef.current[key] = cached[cached.length - 1].created_at;
       messageSeenIdsRef.current[key] = new Set(cached.map(message => message.id));
