@@ -101,7 +101,9 @@ public class NexorApi {
             wrapper.put("rows", new JSONArray(responseText));
             return wrapper;
         }
-        if (responseText.startsWith("\"")) {
+        if (responseText.startsWith("\"") || "true".equals(responseText)
+            || "false".equals(responseText) || "null".equals(responseText)
+            || responseText.matches("-?[0-9]+(\\.[0-9]+)?")) {
             JSONObject wrapper = new JSONObject();
             wrapper.put("value", new JSONArray("[" + responseText + "]").get(0));
             return wrapper;
