@@ -11,6 +11,7 @@ on:
       - 'package.json'
       - 'package-lock.json'
       - 'capacitor.config.ts'
+      - 'vite.config.js'
       - '.github/workflows/build-apk.yml'
 
 permissions:
