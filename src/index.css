@@ -407,3 +407,180 @@ button:disabled{cursor:not-allowed;opacity:.48}
     background:var(--nx-soft)!important;
   }
 }
+
+
+/* Full-surface NEXOR themes: the selected hue now tints the complete app. */
+.telegram-app-shell.theme-ocean{
+  --nx-page:#071a27;--nx-shell:#0a2130;--nx-surface:#0e2a3b;--nx-card:#12364a;--nx-raised:#19435a;--nx-hover:#20536d;
+  --nx-text:#edf8ff;--nx-muted:#a3bfce;--nx-border:rgba(84,174,215,.25);--nx-bubble:#102d40;--nx-bubble-mine:#16435b;
+}
+.telegram-app-shell.theme-violet{
+  --nx-page:#130d22;--nx-shell:#1a1230;--nx-surface:#24183b;--nx-card:#30204d;--nx-raised:#3b285e;--nx-hover:#4a3274;
+  --nx-text:#f6efff;--nx-muted:#c0add8;--nx-border:rgba(174,132,245,.26);--nx-bubble:#281a41;--nx-bubble-mine:#3a255d;
+}
+.telegram-app-shell.theme-emerald{
+  --nx-page:#071e19;--nx-shell:#0a2821;--nx-surface:#10352b;--nx-card:#164536;--nx-raised:#1d5743;--nx-hover:#246b53;
+  --nx-text:#edfff8;--nx-muted:#a6cdbd;--nx-border:rgba(55,205,157,.25);--nx-bubble:#10372c;--nx-bubble-mine:#18523e;
+}
+.telegram-app-shell.theme-ruby{
+  --nx-page:#220b14;--nx-shell:#2d101b;--nx-surface:#391522;--nx-card:#481c2c;--nx-raised:#592338;--nx-hover:#6c2b43;
+  --nx-text:#fff0f3;--nx-muted:#d3a9b3;--nx-border:rgba(245,91,117,.25);--nx-bubble:#3b1725;--nx-bubble-mine:#572035;
+}
+.telegram-app-shell.theme-rose{
+  --nx-page:#220e20;--nx-shell:#2e132b;--nx-surface:#3a1935;--nx-card:#4a2042;--nx-raised:#5b2951;--nx-hover:#713363;
+  --nx-text:#fff0fa;--nx-muted:#d2abc8;--nx-border:rgba(232,111,181,.25);--nx-bubble:#3c1a36;--nx-bubble-mine:#58244b;
+}
+.telegram-app-shell.theme-amber{
+  --nx-page:#211709;--nx-shell:#2d200e;--nx-surface:#3a2a13;--nx-card:#4a3518;--nx-raised:#5c421e;--nx-hover:#705126;
+  --nx-text:#fff7e9;--nx-muted:#d3bd99;--nx-border:rgba(225,170,78,.27);--nx-bubble:#3b2a14;--nx-bubble-mine:#59401c;
+}
+.telegram-app-shell{
+  color:var(--nx-text)!important;
+  background:
+    radial-gradient(ellipse at 82% 0%,var(--nx-soft),transparent 48%),
+    linear-gradient(145deg,var(--nx-page),var(--nx-shell) 58%,var(--nx-page))!important;
+}
+.telegram-app-shell>aside{
+  background:var(--nx-shell)!important;
+  border-color:var(--nx-border)!important;
+}
+.telegram-app-shell>main{background:transparent!important;color:var(--nx-text)!important}
+.telegram-app-shell .tg-standard-header{
+  background:var(--nx-shell)!important;color:var(--nx-text)!important;border-color:var(--nx-border)!important;
+}
+.telegram-app-shell .tg-standard-header .muted,
+.telegram-app-shell .muted{color:var(--nx-muted)!important}
+.telegram-app-shell .glass{
+  color:var(--nx-text)!important;
+  background:linear-gradient(145deg,var(--nx-card),var(--nx-surface))!important;
+  border-color:var(--nx-border)!important;
+  box-shadow:0 15px 42px rgba(0,0,0,.18)!important;
+}
+.telegram-app-shell .panel-row{
+  color:var(--nx-text)!important;background:var(--nx-surface)!important;border-color:var(--nx-border)!important;
+}
+.telegram-app-shell .panel-row:hover,
+.telegram-app-shell .sidebar-item:hover{background:var(--nx-hover)!important;border-color:var(--nx-border)!important}
+.telegram-app-shell .sidebar-item{color:var(--nx-muted)!important}
+.telegram-app-shell .sidebar-item.border-violet-400\/30,
+.telegram-app-shell .sidebar-item.bg-violet-500\/15{background:var(--nx-soft)!important;color:var(--nx-text)!important;border-color:var(--nx-border)!important}
+.telegram-app-shell .message-bubble{
+  color:var(--nx-text)!important;background:var(--nx-bubble)!important;border-color:var(--nx-border)!important;
+}
+.telegram-app-shell .message-bubble.message-mine{
+  background:var(--nx-bubble-mine)!important;border-color:var(--nx-line)!important;
+}
+.telegram-app-shell .message-bubble p{color:var(--nx-text)!important}
+.telegram-app-shell .input{
+  background:var(--nx-page)!important;color:var(--nx-text)!important;border-color:var(--nx-border)!important;
+}
+.telegram-app-shell .input::placeholder,
+.telegram-app-shell textarea::placeholder{color:var(--nx-muted)!important;opacity:.75}
+.telegram-app-shell .btn-soft{
+  background:var(--nx-raised)!important;color:var(--nx-text)!important;border-color:var(--nx-border)!important;
+}
+.telegram-app-shell .btn-soft:hover{background:var(--nx-hover)!important;border-color:var(--nx-line)!important}
+.telegram-app-shell .btn-primary{
+  background:linear-gradient(110deg,var(--nx-accent),var(--nx-secondary))!important;border-color:var(--nx-line)!important;
+}
+.telegram-app-shell [class*="bg-black/"]{
+  background:var(--nx-surface)!important;
+}
+.telegram-app-shell [class*="border-white/"]{border-color:var(--nx-border)!important}
+.telegram-app-shell .theme-option{
+  color:var(--nx-muted);background:var(--nx-surface);border-color:var(--nx-border);
+}
+.telegram-app-shell .theme-option.is-active{
+  color:var(--nx-text);background:var(--nx-soft);border-color:var(--nx-accent);
+  box-shadow:0 0 0 1px var(--nx-line),0 8px 22px rgba(0,0,0,.15);
+}
+.telegram-app-shell .theme-option>span:first-child{box-shadow:0 0 18px var(--nx-soft)}
+.telegram-app-shell .tg-brand-word{color:var(--nx-accent)!important}
+.telegram-app-shell .tg-brand-mark,
+.telegram-app-shell .tg-compose-fab{background:linear-gradient(145deg,var(--nx-accent),var(--nx-secondary))!important}
+.telegram-app-shell .tg-filter-strip button.active{
+  border-color:var(--nx-line)!important;background:var(--nx-soft)!important;color:var(--nx-accent)!important;
+}
+.telegram-app-shell .tg-mobile-bottom-nav button.active{color:var(--nx-accent)!important;background:var(--nx-soft)!important}
+.telegram-app-shell .message-bubble button:hover{color:var(--nx-accent)!important}
+.telegram-app-shell .input:focus{border-color:var(--nx-accent)!important;box-shadow:0 0 0 3px var(--nx-soft)!important}
+.telegram-app-shell button:focus-visible{outline:2px solid var(--nx-accent);outline-offset:2px}
+@media(max-width:760px){
+  html,body,#root{background:#07121b!important}
+  .telegram-app-shell{
+    background:var(--nx-page)!important;color:var(--nx-text)!important;
+  }
+  .telegram-app-shell>main{
+    background:var(--nx-page)!important;color:var(--nx-text)!important;
+  }
+  .telegram-app-shell>main>section{
+    background:var(--nx-page)!important;color:var(--nx-text)!important;
+  }
+  .telegram-app-shell .tg-mobile-header,
+  .telegram-app-shell .tg-mobile-chat-list{background:var(--nx-page)!important;color:var(--nx-text)!important;border-color:var(--nx-border)!important}
+  .telegram-app-shell .tg-brand-word{color:var(--nx-accent)!important}
+  .telegram-app-shell .tg-online,
+  .telegram-app-shell .tg-more{color:var(--nx-muted)!important}
+  .telegram-app-shell .tg-searchbar{
+    background:var(--nx-surface)!important;color:var(--nx-muted)!important;border:1px solid var(--nx-border)!important;
+  }
+  .telegram-app-shell .tg-searchbar input{color:var(--nx-text)!important}
+  .telegram-app-shell .tg-searchbar input::placeholder{color:var(--nx-muted)!important}
+  .telegram-app-shell .tg-filter-strip button{
+    color:var(--nx-muted)!important;background:var(--nx-surface)!important;border-color:var(--nx-border)!important;
+  }
+  .telegram-app-shell .tg-filter-strip button b{color:var(--nx-text)!important;background:var(--nx-raised)!important}
+  .telegram-app-shell .tg-filter-strip button.active{color:var(--nx-accent)!important;background:var(--nx-soft)!important;border-color:var(--nx-line)!important}
+  .telegram-app-shell .tg-announcement{
+    background:var(--nx-surface)!important;border-color:var(--nx-border)!important;box-shadow:0 3px 16px rgba(0,0,0,.16)!important;
+  }
+  .telegram-app-shell .tg-announcement-icon{background:var(--nx-soft)!important;color:var(--nx-accent)!important}
+  .telegram-app-shell .tg-announcement-copy strong{color:var(--nx-text)!important}
+  .telegram-app-shell .tg-announcement-copy span{color:var(--nx-muted)!important}
+  .telegram-app-shell .tg-chat-row{
+    background:var(--nx-surface)!important;color:var(--nx-text)!important;border-bottom-color:var(--nx-border)!important;
+  }
+  .telegram-app-shell .tg-chat-row:active{background:var(--nx-hover)!important}
+  .telegram-app-shell .tg-chat-line strong{color:var(--nx-text)!important}
+  .telegram-app-shell .tg-chat-line time,
+  .telegram-app-shell .tg-chat-preview span{color:var(--nx-muted)!important}
+  .telegram-app-shell .tg-chat-avatar{background:linear-gradient(145deg,var(--nx-accent),var(--nx-secondary))!important}
+  .telegram-app-shell .tg-chat-avatar .avatar{background:var(--nx-raised)!important;color:var(--nx-text)!important}
+  .telegram-app-shell .tg-empty-list{color:var(--nx-muted)!important}
+  .telegram-app-shell .tg-empty-list strong{color:var(--nx-text)!important}
+  .telegram-app-shell .tg-mobile-bottom-nav{
+    background:var(--nx-shell)!important;border-color:var(--nx-border)!important;
+    box-shadow:0 7px 28px rgba(0,0,0,.32)!important;
+  }
+  .telegram-app-shell .tg-mobile-bottom-nav button{color:var(--nx-muted)!important}
+  .telegram-app-shell .tg-mobile-bottom-nav button.active{color:var(--nx-accent)!important;background:var(--nx-soft)!important}
+  .telegram-app-shell .tg-standard-header:not(.tg-home-standard-header){
+    background:var(--nx-shell)!important;color:var(--nx-text)!important;border-color:var(--nx-border)!important;
+  }
+  .telegram-app-shell .tg-standard-header .muted{color:var(--nx-muted)!important}
+  .telegram-app-shell .tg-standard-header .btn-soft{
+    background:var(--nx-raised)!important;color:var(--nx-text)!important;border-color:var(--nx-border)!important;
+  }
+  .telegram-app-shell .message-bubble{
+    color:var(--nx-text)!important;background:var(--nx-surface)!important;border-color:var(--nx-border)!important;box-shadow:none!important;
+  }
+  .telegram-app-shell .message-bubble.message-mine{
+    background:var(--nx-bubble-mine)!important;border-color:var(--nx-line)!important;
+  }
+  .telegram-app-shell .message-bubble p{color:var(--nx-text)!important}
+  .telegram-app-shell .border-t.bg-\[\#0d0f1e\]\/85{
+    background:var(--nx-shell)!important;border-color:var(--nx-border)!important;
+  }
+  .telegram-app-shell .border-violet-300\/15.bg-\[\#151528\]{
+    background:var(--nx-surface)!important;border-color:var(--nx-border)!important;
+  }
+  .telegram-app-shell textarea{color:var(--nx-text)!important}
+  .telegram-app-shell .glass{
+    background:linear-gradient(145deg,var(--nx-card),var(--nx-surface))!important;border-color:var(--nx-border)!important;
+    box-shadow:0 4px 20px rgba(0,0,0,.18)!important;
+  }
+  .telegram-app-shell .panel-row{background:var(--nx-surface)!important;border-color:var(--nx-border)!important}
+  .telegram-app-shell .input{background:var(--nx-page)!important;color:var(--nx-text)!important;border-color:var(--nx-border)!important}
+  .telegram-app-shell .btn-soft{background:var(--nx-raised)!important;color:var(--nx-text)!important;border-color:var(--nx-border)!important}
+  .telegram-app-shell .tg-mobile-bottom-nav{border-color:var(--nx-line)!important}
+}
