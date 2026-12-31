@@ -47,7 +47,10 @@ const activeVip = (value?: string | null) => !!value && new Date(value).getTime(
 const initials = (name?: string) => (name || 'N').trim().slice(0, 1).toUpperCase();
 const timeLabel = (value?: string) => value ? new Date(value).toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit' }) : '';
 const shortDate = (value?: string) => value ? new Date(value).toLocaleDateString('fa-IR') : '';
-const normalizeNexorRoute = (hash: string) => hash.replace(/^#\/nexor\//i, '#/');
+const normalizeNexorRoute = (hash: string) => {
+  const match = hash.match(/^#\/NEXOR\/(GROUP|CHANNEL|INVITE|USER)\/(.*)$/i);
+  return match ? '#/' + match[1].toLowerCase() + '/' + match[2] : hash;
+};
 const makeNexorLink = (path: string) => window.location.origin + import.meta.env.BASE_URL + '#/NEXOR/' + path.replace(/^\/+/, '');
 
 function Avatar({ person, size = 42 }: { person?: Partial<Person> | null; size?: number }) {
