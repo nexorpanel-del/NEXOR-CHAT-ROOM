@@ -677,6 +677,23 @@ export default function App() {
     return () => { active = false; window.clearInterval(timer); };
   }, [target?.id, target?.kind, session?.user.id, messages.map(message => message.id).join('|')]);
 
+  useEffect(() => {
+    if (!target || target.kind !== 'channel' || !session?.user.id) return;
+    let active = true;
+    const refreshSeen = async () => {
+      const ids = messages.filter(message => message.sender_id === session.user.id && !message.id.startsWith('pending-')).map(message => message.id);
+      if (!ids.length) return;
+      const { data, error } = await db.rpc('channel_seen_counts', { p_channel_id: target.id, p_message_ids: ids });
+      if (!active || error) return;
+      const counts: Record<string, number> = {};
+      (data || []).forEach((row: any) => { counts[row.message_id] = Number(row.seen_count || 0); });
+      setMessages(current => current.map(message => counts[message.id] === undefined ? message : { ...message, seenCount: counts[message.id] }));
+    };
+    refreshSeen();
+    const timer = window.setInterval(refreshSeen, 5000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [target?.id, target?.kind, session?.user.id, messages.map(message => message.id).join('|')]);
+
   const loadSpaceMembers = useCallback(async (selected: Target | null) => {
     if (!selected || selected.kind === 'dm') { setSpaceMembers([]); return; }
     const userId = session?.user.id;
@@ -1138,6 +1155,11 @@ export default function App() {
     setSending(true);
     const selected = target;
     const body = compose.trim();
+    if (PREMIUM_STICKERS.includes(body) && !activePremium(profile?.premium_until)) {
+      setToast('ارسال استیکرهای ویژه فقط برای اعضای پرمیوم فعال است.');
+      setSending(false);
+      return;
+    }
     const selectedFile = file;
     const pendingId = 'pending-' + Date.now() + '-' + Math.random().toString(36).slice(2, 7);
     const optimisticMessage: ChatMessage = {
