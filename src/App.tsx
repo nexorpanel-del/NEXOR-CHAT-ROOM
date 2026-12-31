@@ -456,8 +456,13 @@ export default function App() {
     const newest = [...merged].sort((a, b) =>
       new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
     )[0];
-    if (newest?.created_at) messageCursorRef.current[key] =
-      !cursor || new Date(newest.created_at).getTime() > new Date(cursor).getTime() ? newest.created_at : cursor;
+    if (newest?.created_at) {
+      messageCursorRef.current[key] =
+        !cursor || new Date(newest.created_at).getTime() > new Date(cursor).getTime() ? newest.created_at : cursor;
+    } else if (mode === 'initial' && !messageCursorRef.current[key]) {
+      // Mark an empty conversation as initially loaded so the 1-second sync never repeats the full history query.
+      messageCursorRef.current[key] = '1970-01-01T00:00:00.000Z';
+    }
     if (!messageSeenIdsRef.current[key]) messageSeenIdsRef.current[key] = new Set<string>();
     newRows.forEach((message: any) => messageSeenIdsRef.current[key].add(message.id));
 
